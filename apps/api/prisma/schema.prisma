@@ -1,0 +1,222 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Identity & Tenancy ─────────────────────────────
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+}
+
+model Organization {
+  id         String       @id @default(uuid())
+  name       String
+  slug       String       @unique
+  createdAt  DateTime     @default(now())
+  workspaces Workspace[]
+  members    Membership[]
+  agents     Agent[]
+  missions   Mission[]
+  ledger     LedgerEntry[]
+}
+
+model Workspace {
+  id       String       @id @default(uuid())
+  name     String
+  slug     String
+  orgId    String
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  missions Mission[]
+
+  @@unique([orgId, slug])
+}
+
+model Membership {
+  id     String         @id @default(uuid())
+  userId String
+  orgId  String
+  role   MembershipRole @default(MEMBER)
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org    Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+// ───────────────────────────── Agent Network ─────────────────────────────
+
+model Agent {
+  id           String        @id @default(uuid())
+  orgId        String
+  name         String
+  description  String?
+  capabilities String[]
+  status       AgentStatus   @default(AVAILABLE)
+  trustScore   Float         @default(50)
+  createdAt    DateTime      @default(now())
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  missions     Mission[]
+
+  @@index([orgId])
+}
+
+enum AgentStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+}
+
+// ───────────────────────────── Mission Engine ─────────────────────────────
+
+model Mission {
+  id            String        @id @default(uuid())
+  orgId         String
+  workspaceId   String
+  title         String
+  objective     String
+  agentId       String
+  status        MissionStatus @default(PENDING)
+  escrowAmount  Decimal       @default(0)
+  resultSummary String?
+  createdAt     DateTime      @default(now())
+  startedAt     DateTime?
+  completedAt   DateTime?
+  org           Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agent         Agent         @relation(fields: [agentId], references: [id])
+  execution     Execution?
+  evidence      Evidence[]
+  ledger        LedgerEntry[]
+
+  @@index([orgId, status])
+  @@index([agentId])
+}
+
+enum MissionStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model Execution {
+  id             String          @id @default(uuid())
+  missionId      String          @unique
+  status         ExecutionStatus @default(QUEUED)
+  stepsTotal     Int             @default(0)
+  stepsCompleted Int             @default(0)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  mission        Mission         @relation(fields: [missionId], references: [id], onDelete: Cascade)
+  evidence       Evidence[]
+}
+
+enum ExecutionStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+// ───────────────────────────── Evidence ─────────────────────────────
+
+model Evidence {
+  id          String   @id @default(uuid())
+  executionId String
+  missionId   String
+  kind        String
+  payload     Json
+  hash        String
+  createdAt   DateTime @default(now())
+  execution   Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  mission     Mission   @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([missionId])
+  @@index([executionId])
+}
+
+// ───────────────────────────── Economy ─────────────────────────────
+
+model LedgerEntry {
+  id             String       @id @default(uuid())
+  orgId          String
+  missionId      String?
+  kind           LedgerKind
+  amount         Decimal
+  idempotencyKey String       @unique
+  status         LedgerStatus @default(COMMITTED)
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  mission        Mission?     @relation(fields: [missionId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([missionId])
+}
+
+enum LedgerKind {
+  ESCROW
+  SETTLEMENT
+  REFUND
+}
+
+enum LedgerStatus {
+  PENDING
+  COMMITTED
+  VOID
+}
+
+// ───────────────────────────── Governance & Audit ─────────────────────────────
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  actorId       String?
+  orgId         String?
+  payload       Json?
+  createdAt     DateTime @default(now())
+
+  @@index([eventType])
+  @@index([aggregateId])
+  @@index([orgId, createdAt])
+}
+
+// ───────────────────────────── Event Fabric ─────────────────────────────
+
+model OutboxEvent {
+  id            String       @id @default(uuid())
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  actorId       String?
+  orgId         String?
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  createdAt     DateTime     @default(now())
+  publishedAt   DateTime?
+
+  @@index([status, createdAt])
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+}

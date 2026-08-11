@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  # Prisma generate requires DATABASE_URL to be present (it never connects).
+  DATABASE_URL: postgresql://aevora:aevora@localhost:5432/aevora
+  REDIS_URL: redis://localhost:6379
+  JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
+  INTERNAL_API_KEY: ci-only-internal-key-0123456789
+
+jobs:
+  verify:
+    name: Typecheck · lint · test · build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @aevora/api db:generate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

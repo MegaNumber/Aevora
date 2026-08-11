@@ -1,0 +1,37 @@
+{
+  "name": "aevora",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aevora — secure, scalable, cloud-native Agent Network platform",
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm build:packages && pnpm build:services && pnpm build:api && pnpm build:cp",
+    "build:packages": "pnpm -r --filter \"./packages/*\" build",
+    "build:services": "pnpm -r --filter \"./services/*\" build",
+    "build:api": "pnpm --filter @aevora/api build",
+    "build:cp": "pnpm --filter @aevora/control-plane build",
+    "dev": "pnpm dev:api & pnpm dev:realtime & pnpm dev:workers & pnpm dev:cp",
+    "dev:api": "pnpm --filter @aevora/api dev",
+    "dev:cp": "pnpm --filter @aevora/control-plane dev",
+    "dev:realtime": "pnpm --filter @aevora/realtime dev",
+    "dev:workers": "pnpm --filter @aevora/workers dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "db:generate": "pnpm --filter @aevora/api db:generate",
+    "db:migrate": "pnpm --filter @aevora/api db:migrate",
+    "db:seed": "pnpm --filter @aevora/api db:seed",
+    "smoke": "bash scripts/smoke-test.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}
