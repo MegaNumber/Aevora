@@ -149,6 +149,124 @@ export function idempotencyKey(kind: LedgerKind, missionId: string): string {
   return `${kind.toLowerCase()}:${missionId}`;
 }
 
+// ───────────────────────────── Roadmap contexts (contract-only) ─────────────
+// These entities are the typed contracts for bounded contexts that are designed
+// but not yet implemented (see docs/architecture/domain-model.md). They are
+// additive: nothing in the runtime consumes them yet.
+
+/** First-class capability definition (roadmap: replaces free-form strings). */
+export interface Capability {
+  id: string;
+  orgId: string;
+  name: string;
+  category: string;
+  /** JSON schema describing the capability's I/O contract. */
+  schema: unknown;
+}
+
+export interface ReputationProfile {
+  agentId: string;
+  orgId: string;
+  score: number;
+  outcomes: { succeeded: number; failed: number; cancelled: number };
+  /** Weighted confidence in the score. */
+  confidence: number;
+  updatedAt: Date;
+}
+
+export const EVALUATION_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED'] as const;
+export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
+
+export interface Evaluation {
+  id: string;
+  missionId: string;
+  evaluatorId: string;
+  score: number;
+  rubricId: string | null;
+  status: EvaluationStatus;
+  submittedAt: Date | null;
+}
+
+export const DISPUTE_STATUSES = ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'REJECTED'] as const;
+export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+
+export interface Dispute {
+  id: string;
+  missionId: string;
+  orgId: string;
+  raisedBy: string;
+  reason: string;
+  status: DisputeStatus;
+  decision: string | null;
+  evidenceIds: string[];
+  createdAt: Date;
+  resolvedAt: Date | null;
+}
+
+export interface Policy {
+  id: string;
+  orgId: string;
+  kind: string;
+  version: number;
+  rules: unknown[];
+  enabled: boolean;
+  createdAt: Date;
+}
+
+export interface Notification {
+  id: string;
+  userId: string;
+  orgId: string;
+  type: string;
+  payload: unknown;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+export interface Role {
+  id: string;
+  orgId: string;
+  name: string;
+  permissions: string[];
+}
+
+export interface Permission {
+  action: string;
+  resource: string;
+  scope: 'org' | 'workspace' | 'self';
+}
+
+/**
+ * Target mission lifecycle (roadmap) and its mapping to today's implemented
+ * states. The implemented state machine (MISSION_TRANSITIONS) is authoritative
+ * for the running system; the lifecycle shows where it is heading.
+ */
+export const MISSION_LIFECYCLE_STAGES = [
+  'CREATED',
+  'NEGOTIATING',
+  'ACCEPTED',
+  'FUNDED',
+  'EXECUTING',
+  'EVALUATING',
+  'SETTLING',
+  'COMPLETED',
+] as const;
+export type MissionLifecycleStage = (typeof MISSION_LIFECYCLE_STAGES)[number];
+
+export const MISSION_LIFECYCLE_MAP: Record<
+  MissionLifecycleStage,
+  { current: MissionStatus; notes: string }
+> = {
+  CREATED: { current: 'PENDING', notes: 'mission record + escrow created' },
+  NEGOTIATING: { current: 'PENDING', notes: 'acceptance flow (roadmap)' },
+  ACCEPTED: { current: 'PENDING', notes: 'agent accepts (roadmap)' },
+  FUNDED: { current: 'PENDING', notes: 'escrow confirmed' },
+  EXECUTING: { current: 'RUNNING', notes: 'worker in progress' },
+  EVALUATING: { current: 'RUNNING', notes: 'evaluation gate before settlement (roadmap)' },
+  SETTLING: { current: 'RUNNING', notes: 'settlement in flight (roadmap)' },
+  COMPLETED: { current: 'SUCCEEDED', notes: 'terminal success' },
+};
+
 // ───────────────────────────── State machines ─────────────────────────────
 
 export class DomainError extends Error {

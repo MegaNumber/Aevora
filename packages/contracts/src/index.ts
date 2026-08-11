@@ -22,6 +22,50 @@ import {
 export const idSchema = z.string().min(1).max(64);
 export const isoDateSchema = z.string().datetime({ offset: true });
 
+// ───────────────────────────── Error contract ─────────────────────────────
+
+/**
+ * Machine-readable error envelope returned for every failed request.
+ *
+ * - `code` — stable, machine-readable error code (e.g. `VALIDATION_FAILED`).
+ * - `message` — human-readable summary (no stack traces, no secrets).
+ * - `correlationId` — echoes `x-correlation-id` so an error can be traced
+ *   across API → workers → events.
+ * - `retryable` — true when a retry is safe (5xx, 429).
+ * - `fieldErrors` — per-field validation failures.
+ */
+export const errorFieldSchema = z.object({
+  field: z.string(),
+  message: z.string(),
+  code: z.string().optional(),
+});
+export type ErrorField = z.infer<typeof errorFieldSchema>;
+
+export const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    correlationId: z.string().nullable().optional(),
+    retryable: z.boolean().default(false),
+    fieldErrors: z.array(errorFieldSchema).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+export type ErrorResponse = z.infer<typeof errorResponseSchema>;
+
+/** Stable error codes the API emits (see docs/contracts/errors.md). */
+export const ERROR_CODES = {
+  BAD_REQUEST: 'BAD_REQUEST',
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  RATE_LIMITED: 'RATE_LIMITED',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+} as const;
+export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
 export const paginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

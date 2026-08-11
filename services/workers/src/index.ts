@@ -21,7 +21,9 @@ const realtime = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 realtime.on('error', (error) => console.error('[workers] realtime redis error:', error.message));
 
 function publish(event: unknown): void {
-  void realtime.publish(env.REALTIME_CHANNEL, JSON.stringify(event)).catch(() => undefined);
+  // Stamp the timestamp so producers satisfy the realtime message contract.
+  const message = { ...(event as Record<string, unknown>), timestamp: new Date().toISOString() };
+  void realtime.publish(env.REALTIME_CHANNEL, JSON.stringify(message)).catch(() => undefined);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

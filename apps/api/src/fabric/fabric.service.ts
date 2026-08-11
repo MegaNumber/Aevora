@@ -63,7 +63,11 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
   async publishRealtime(event: RealtimeEvent): Promise<void> {
     if (!this.redis || this.redis.status !== 'ready') return;
     try {
-      await this.redis.publish(env.REALTIME_CHANNEL, JSON.stringify(event));
+      // Stamp the timestamp so producers satisfy the realtime message contract.
+      await this.redis.publish(
+        env.REALTIME_CHANNEL,
+        JSON.stringify({ ...event, timestamp: new Date().toISOString() }),
+      );
     } catch (error) {
       this.logger.error(`Realtime publish failed: ${(error as Error).message}`);
     }
@@ -84,8 +88,12 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
       const envelope: EventEnvelope = {
         id: row.id,
         type: row.eventType,
+        schemaVersion: 1,
         aggregateType: row.aggregateType,
         aggregateId: row.aggregateId,
+        producer: 'aevora.api',
+        correlationId: null,
+        causationId: null,
         actorId: row.actorId,
         orgId: row.orgId,
         timestamp: row.createdAt.toISOString(),

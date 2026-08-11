@@ -73,10 +73,12 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     client.on('disconnect', () => setConnected(false));
     // Socket payloads are runtime data — the gateway sends arbitrary event shapes.
     client.on('event', (event: unknown) => {
+      const raw = event as Record<string, unknown>;
       const live: LiveEvent = {
-        ...(event as Record<string, unknown>),
+        ...raw,
         id: crypto.randomUUID(),
-        timestamp: new Date().toISOString(),
+        // Keep the producer's timestamp when present; fall back to receipt time.
+        timestamp: typeof raw.timestamp === 'string' ? raw.timestamp : new Date().toISOString(),
       } as LiveEvent;
       eventsRef.current = [live, ...eventsRef.current].slice(0, MAX_EVENTS);
       setEvents(eventsRef.current);

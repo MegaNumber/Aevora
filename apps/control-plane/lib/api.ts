@@ -40,15 +40,22 @@ export async function api<T>(
   });
 
   if (!res.ok) {
+    // The API returns the machine-readable error contract
+    // (errorResponseSchema in @aevora/contracts).
     let detail = `Request failed (${res.status})`;
     let issues: unknown;
     try {
-      const body = (await res.json()) as { message?: string; issues?: Array<{ message: string }> };
-      if (Array.isArray(body.issues) && body.issues.length > 0) {
-        detail = body.issues.map((issue) => issue.message).join('; ');
-        issues = body.issues;
-      } else if (typeof body.message === 'string') {
-        detail = body.message;
+      const body = (await res.json()) as {
+        error?: { message?: string; fieldErrors?: Array<{ field?: string; message: string }> };
+      };
+      const err = body.error;
+      if (err) {
+        if (Array.isArray(err.fieldErrors) && err.fieldErrors.length > 0) {
+          detail = err.fieldErrors.map((issue) => `${issue.field ?? ''} ${issue.message}`.trim()).join('; ');
+          issues = err.fieldErrors;
+        } else if (typeof err.message === 'string') {
+          detail = err.message;
+        }
       }
     } catch {
       // non-JSON error body — keep the generic message
