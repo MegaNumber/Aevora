@@ -197,7 +197,12 @@ jobs:
           version: v3.16.4
 
       - name: Set up kubeconform
-        uses: yannh/kubeconform-setup-action@v1
+        # The yannh/kubeconform-setup-action repository does not exist; install
+        # the pinned binary straight from the official release instead.
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar -xz
+          sudo mv kubeconform /usr/local/bin/
+          kubeconform -version
 
       - name: Lint charts
         run: |

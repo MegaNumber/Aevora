@@ -4,7 +4,8 @@
     "rootDir": "src",
     "outDir": "dist",
     "baseUrl": ".",
-    "types": ["node"]
+    "types": ["node"],
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist", "test", "prisma"]
