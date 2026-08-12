@@ -481,7 +481,11 @@ describe('PROMPT 11 end-to-end integration', () => {
       const redis = new Redis(REDIS);
       try {
         await waitFor('mission events relayed to the Redis stream', async () => {
-          const rows = await redis.xrange(env.STREAM_NAME, '-', '+', 'COUNT', 1000);
+          // The test stream accumulates across runs (never truncated), so read
+          // from the NEWEST entries: xrange with COUNT only returns the oldest
+          // N and this mission's events — relayed last — would sit beyond the
+          // window once the stream exceeds COUNT entries.
+          const rows = await redis.xrevrange(env.STREAM_NAME, '+', '-', 'COUNT', 200);
           return rows.some(([, fields]) => {
             const i = fields.indexOf('event');
             const envelope = JSON.parse(fields[i + 1]) as { aggregateId?: string };
