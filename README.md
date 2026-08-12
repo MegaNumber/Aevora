@@ -4,6 +4,10 @@ Secure, scalable, cloud-native **Agent Network** platform: missions, trust,
 evidence, and settlement — operated from an enterprise Control Plane with
 realtime updates.
 
+![Version](https://img.shields.io/badge/version-0.1.0-blue)
+![CI](https://github.com/MegaNumber/Aevora/actions/workflows/ci.yml/badge.svg)
+![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)
+
 ## Architecture
 
 ```
@@ -114,3 +118,26 @@ login → mission with escrow → worker execution → evidence → settlement �
   missions never settle.
 
 See `docs/architecture/` for the baseline audit and the ADR log.
+
+## Versioning & releases
+
+Aevora follows **Semantic Versioning** (`MAJOR.MINOR.PATCH`) with
+[Conventional Commits](https://www.conventionalcommits.org). Releases are
+created by tagging `main` with a `v`-prefixed semver tag (e.g. `v0.1.0`) and
+publishing a GitHub Release from that tag.
+
+- **Tags:** annotated, `v<semver>` format — `git tag -a v0.1.0 -m "Aevora v0.1.0"`.
+- **Commit messages:** `feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`,
+  with an optional scope — e.g. `feat(api): enforce org scoping`.
+- **Breaking changes:** bump the MAJOR version and add a `BREAKING CHANGE:`
+  trailer to the commit body so it surfaces in release notes.
+- **Pre-1.0 (`0.x`):** MINOR bumps may carry breaking changes; PATCH stays
+  backward-compatible.
+- **Keeping in sync:** `main` is the integration branch. Before pushing, pull
+  the latest from GitHub with `git pull --rebase origin main` so the remote
+  copy is always current — after each push the repository is fully in sync
+  with `origin/main`.
+
+## License
+
+Not yet published. See `docs/` for architecture, contracts, and the ADR log.
