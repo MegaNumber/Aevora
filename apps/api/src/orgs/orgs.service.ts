@@ -31,6 +31,21 @@ export class OrgsService {
     return { role: membership.role };
   }
 
+  /** RBAC check: membership plus a required role (PROMPT 05). */
+  async assertRole(
+    userId: string,
+    orgId: string,
+    roles: readonly MembershipRole[],
+  ): Promise<MembershipInfo> {
+    const membership = await this.assertMembership(userId, orgId);
+    if (!roles.includes(membership.role)) {
+      throw new ForbiddenException(
+        `This action requires the ${roles.join(' or ')} role`,
+      );
+    }
+    return membership;
+  }
+
   async createOrganization(userId: string, input: { name: string; slug: string }) {
     const slug = input.slug.toLowerCase();
     const existing = await this.prisma.organization.findUnique({ where: { slug } });
@@ -62,6 +77,7 @@ export class OrgsService {
       aggregateId: result.org.id,
       actorId: userId,
       orgId: result.org.id,
+      outcome: 'success',
       payload: { name: result.org.name, slug: result.org.slug },
     });
     return result;
@@ -106,7 +122,8 @@ export class OrgsService {
   }
 
   async createWorkspace(userId: string, orgId: string, input: { name: string; slug: string }) {
-    await this.assertMembership(userId, orgId);
+    // Mutating org structure is an OWNER/ADMIN action.
+    await this.assertRole(userId, orgId, ['OWNER', 'ADMIN']);
     const existing = await this.prisma.workspace.findUnique({
       where: { orgId_slug: { orgId, slug: input.slug } },
     });
@@ -130,6 +147,7 @@ export class OrgsService {
       aggregateId: workspace.id,
       actorId: userId,
       orgId,
+      outcome: 'success',
       payload: { name: workspace.name, slug: workspace.slug },
     });
     return workspace;

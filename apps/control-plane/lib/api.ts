@@ -1,3 +1,5 @@
+import { getTraceparent, telemetry } from './telemetry';
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 export const TOKEN_KEY = 'aevora_token';
 
@@ -30,14 +32,18 @@ export async function api<T>(
   options: RequestInit & { token?: string | null } = {},
 ): Promise<T> {
   const { token = getToken(), headers, ...rest } = options;
+  const startedAt = performance.now();
   const res = await fetch(`${API_URL}${path}`, {
     ...rest,
     headers: {
       'content-type': 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      // Continue the browser session trace into the API (gate requirement).
+      ...(getTraceparent() ? { traceparent: getTraceparent() } : {}),
       ...headers,
     },
   });
+  const durationMs = Math.round(performance.now() - startedAt);
 
   if (!res.ok) {
     // The API returns the machine-readable error contract
@@ -60,7 +66,9 @@ export async function api<T>(
     } catch {
       // non-JSON error body — keep the generic message
     }
+    telemetry.api(path, durationMs, res.status, detail);
     throw new ApiError(res.status, detail, issues);
   }
+  telemetry.api(path, durationMs, res.status);
   return res.json() as Promise<T>;
 }

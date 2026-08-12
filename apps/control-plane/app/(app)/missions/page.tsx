@@ -24,6 +24,7 @@ import {
   useOrgs,
   useWorkspaces,
 } from '@/lib/queries';
+import { telemetry } from '@/lib/telemetry';
 
 export default function MissionsPage() {
   const { data: orgs } = useOrgs();
@@ -119,7 +120,11 @@ function MissionRow({
             variant="danger"
             size="sm"
             loading={cancel.isPending}
-            onClick={() => cancel.mutate(mission.id)}
+            onClick={() =>
+              cancel.mutate(mission.id, {
+                onError: (error) => telemetry.workflow('mission.cancel', error.message),
+              })
+            }
           >
             <Ban className="size-3.5" />
             Cancel
@@ -161,13 +166,19 @@ function CreateMissionForm({ orgId }: { orgId: string | undefined }) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgId || !agentId || !workspaces?.[0]) return;
-    await create.mutateAsync({
-      workspaceId: workspaces[0].id,
-      agentId,
-      title,
-      objective,
-      escrowAmount: Number(escrowAmount),
-    });
+    try {
+      await create.mutateAsync({
+        workspaceId: workspaces[0].id,
+        agentId,
+        title,
+        objective,
+        escrowAmount: Number(escrowAmount),
+      });
+    } catch (error) {
+      // Important workflow failure → client telemetry (PROMPT 08).
+      telemetry.workflow('mission.create', (error as Error).message);
+      return;
+    }
     setTitle('');
     setObjective('');
     setAgentId('');

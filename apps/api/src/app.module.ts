@@ -9,6 +9,12 @@ import { AgentsModule } from './agents/agents.module';
 import { MissionsModule } from './missions/missions.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { InternalModule } from './internal/internal.module';
+import { GovernanceModule } from './governance/governance.module';
+import { DisputesModule } from './disputes/disputes.module';
+import { EvaluationsModule } from './evaluations/evaluations.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { MetricsModule } from './metrics/metrics.module';
+import { TelemetryModule } from './telemetry/telemetry.module';
 import { HealthController } from './health/health.controller';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -24,6 +30,12 @@ import { RolesGuard } from './auth/roles.guard';
     MissionsModule,
     LedgerModule,
     InternalModule,
+    GovernanceModule,
+    DisputesModule,
+    EvaluationsModule,
+    NotificationsModule,
+    MetricsModule,
+    TelemetryModule,
   ],
   controllers: [HealthController],
   providers: [

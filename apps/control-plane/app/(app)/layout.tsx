@@ -3,15 +3,22 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { BookOpen, Bot, Hexagon, LayoutDashboard, LogOut, Radio, Target } from 'lucide-react';
+import { Bell, BookOpen, Bot, ClipboardCheck, Hexagon, LayoutDashboard, LogOut, Radio, Scale, ShieldCheck, Target } from 'lucide-react';
 import { cn } from '@aevora/ui';
 import { getToken, setToken } from '@/lib/api';
+import { useOrgs } from '@/lib/queries';
 import { useRealtime } from '@/lib/realtime';
+import { NotificationBell } from '@/components/NotificationBell';
+import { RouteTelemetry } from '@/components/RouteTelemetry';
 
 const NAV = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/agents', label: 'Agents', icon: Bot },
   { href: '/missions', label: 'Missions', icon: Target },
+  { href: '/evaluations', label: 'Evaluations', icon: ClipboardCheck },
+  { href: '/disputes', label: 'Disputes', icon: Scale },
+  { href: '/policies', label: 'Governance', icon: ShieldCheck },
+  { href: '/notifications', label: 'Notifications', icon: Bell },
   { href: '/ledger', label: 'Ledger', icon: BookOpen },
 ];
 
@@ -19,6 +26,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { connected } = useRealtime();
+  const { data: orgs } = useOrgs();
+  const orgId = orgs?.[0]?.id;
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -44,6 +53,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen">
+      <RouteTelemetry />
       <aside className="fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-white/10 bg-zinc-950/70 backdrop-blur-xl">
         <div className="flex items-center gap-2.5 border-b border-white/10 px-5 py-5">
           <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
@@ -93,7 +103,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="ml-60 px-8 py-8">{children}</main>
+      <main className="ml-60">
+        <header className="flex items-center justify-end gap-3 border-b border-white/5 px-8 py-4">
+          <NotificationBell orgId={orgId} />
+        </header>
+        <div className="px-8 py-8">{children}</div>
+      </main>
     </div>
   );
 }

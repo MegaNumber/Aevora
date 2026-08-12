@@ -5,9 +5,13 @@ import {
   TRUST_MAX,
   TRUST_MIN,
   applyTrustDelta,
+  assertDisputeTransition,
+  assertEvaluationTransition,
   assertTransition,
   canTransition,
   clampTrustScore,
+  DISPUTE_TRANSITIONS,
+  EVALUATION_TRANSITIONS,
   DomainError,
   idempotencyKey,
 } from './index';
@@ -69,5 +73,43 @@ describe('ledger idempotency keys', () => {
   it('derives deterministic keys per kind and mission', () => {
     expect(idempotencyKey('ESCROW', 'm1')).toBe('escrow:m1');
     expect(idempotencyKey('SETTLEMENT', 'm1')).toBe('settlement:m1');
+  });
+});
+
+describe('dispute state machine (PROMPT 04/05)', () => {
+  it('allows OPEN -> UNDER_REVIEW / RESOLVED / REJECTED', () => {
+    expect(canTransition(DISPUTE_TRANSITIONS, 'OPEN', 'UNDER_REVIEW')).toBe(true);
+    expect(canTransition(DISPUTE_TRANSITIONS, 'OPEN', 'RESOLVED')).toBe(true);
+    expect(canTransition(DISPUTE_TRANSITIONS, 'OPEN', 'REJECTED')).toBe(true);
+  });
+
+  it('allows UNDER_REVIEW -> RESOLVED / REJECTED', () => {
+    expect(canTransition(DISPUTE_TRANSITIONS, 'UNDER_REVIEW', 'RESOLVED')).toBe(true);
+    expect(canTransition(DISPUTE_TRANSITIONS, 'UNDER_REVIEW', 'REJECTED')).toBe(true);
+  });
+
+  it('rejects reopening resolved disputes and illegal jumps', () => {
+    expect(canTransition(DISPUTE_TRANSITIONS, 'RESOLVED', 'OPEN')).toBe(false);
+    expect(canTransition(DISPUTE_TRANSITIONS, 'REJECTED', 'UNDER_REVIEW')).toBe(false);
+    expect(() => assertDisputeTransition('RESOLVED', 'OPEN')).toThrow(DomainError);
+    expect(() => assertDisputeTransition('OPEN', 'OPEN')).toThrow(/Illegal Dispute transition: OPEN -> OPEN/);
+  });
+});
+
+describe('evaluation state machine (PROMPT 04/05)', () => {
+  it('allows DRAFT -> SUBMITTED and SUBMITTED -> APPROVED / REJECTED', () => {
+    expect(canTransition(EVALUATION_TRANSITIONS, 'DRAFT', 'SUBMITTED')).toBe(true);
+    expect(canTransition(EVALUATION_TRANSITIONS, 'SUBMITTED', 'APPROVED')).toBe(true);
+    expect(canTransition(EVALUATION_TRANSITIONS, 'SUBMITTED', 'REJECTED')).toBe(true);
+  });
+
+  it('rejects double decisions and backwards jumps', () => {
+    expect(canTransition(EVALUATION_TRANSITIONS, 'APPROVED', 'REJECTED')).toBe(false);
+    expect(canTransition(EVALUATION_TRANSITIONS, 'REJECTED', 'SUBMITTED')).toBe(false);
+    expect(canTransition(EVALUATION_TRANSITIONS, 'DRAFT', 'APPROVED')).toBe(false);
+    expect(() => assertEvaluationTransition('APPROVED', 'REJECTED')).toThrow(DomainError);
+    expect(() => assertEvaluationTransition('SUBMITTED', 'DRAFT')).toThrow(
+      /Illegal Evaluation transition: SUBMITTED -> DRAFT/,
+    );
   });
 });

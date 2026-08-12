@@ -134,6 +134,15 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   REFUND: 'warning',
   COMMITTED: 'success',
   VOID: 'neutral',
+  // disputes
+  OPEN: 'warning',
+  UNDER_REVIEW: 'info',
+  RESOLVED: 'success',
+  REJECTED: 'danger',
+  // evaluations
+  DRAFT: 'neutral',
+  SUBMITTED: 'info',
+  APPROVED: 'success',
   // roles
   OWNER: 'warning',
   ADMIN: 'info',

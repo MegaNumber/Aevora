@@ -27,10 +27,12 @@ Rule: **the backend validates with these schemas; the frontend types itself with
 ## Implementation status
 
 - ✅ Implemented + smoke-verified: auth, orgs, agents, missions (simplified
-  lifecycle), execution, evidence, ledger, outbox events, realtime progress.
-- 📐 Contract-defined, not yet implemented: evaluation, disputes, governance
-  policies, notifications, first-class capabilities, reputation history, full
-  mission lifecycle (CREATED → … → COMPLETED).
+  lifecycle), execution, evidence, ledger, outbox events, realtime progress,
+  evaluation (submit/approve/reject), disputes (raise/resolve), governance
+  policies (spend-limit ABAC enforcement), notifications (per-user inbox +
+  realtime fan-out from mission outcomes and disputes).
+- 📐 Contract-defined, not yet implemented: first-class capabilities,
+  reputation history, full mission lifecycle (CREATED → … → COMPLETED).
 
 The implemented mission/execution state machines are authoritative today; the
 target lifecycle and its mapping to current states are in

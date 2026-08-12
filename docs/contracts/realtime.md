@@ -35,8 +35,19 @@ realtime merely invalidates the affected keys.
 | `execution.started` / `execution.progress` / `execution.completed` | workers | mission progress + live feed |
 | `agent.registered` | API | agents invalidation |
 | `agent.statusChanged` / `agent.trustUpdated` | API | agents invalidation |
+| `evaluation.submitted` / `evaluation.approved` / `evaluation.rejected` | API | evaluations + mission invalidation |
+| `dispute.raised` / `dispute.resolved` | API | disputes invalidation |
+| `policy.defined` | API | policies invalidation |
+| `notification.created` | API | notification inbox + unread badge (user-addressed) |
 
-Roadmap: `notification.*`, `dispute.*`, `system.health`.
+Roadmap: `system.health`.
+
+## User-addressed messages
+
+`notification.created` events carry a `userId` and are routed to the
+recipient's private room (`user:{userId}`), not the org room — a notification
+reaches exactly one user. The gateway falls back to org/global routing only
+when `userId` is absent.
 
 ## Subscription authorization
 

@@ -1,0 +1,13 @@
+{{- if .Values.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "aevora-realtime.fullname" . }}
+  labels:
+    {{- include "aevora-realtime.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "aevora-realtime.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: aevora-realtime
+description: Aevora Realtime — WebSocket gateway (Socket.IO + Redis relay)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - aevora
+  - realtime
+  - websocket

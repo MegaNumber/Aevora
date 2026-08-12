@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { createMissionSchema, missionQuerySchema } from '@aevora/contracts';
 import { MissionsService } from './missions.service';
 import { CurrentUser } from '../common/current-user.decorator';
@@ -14,8 +14,12 @@ export class MissionsController {
     @CurrentUser() user: AuthClaims,
     @Param('orgId') orgId: string,
     @Body(new ZodValidationPipe(createMissionSchema)) body: typeof createMissionSchema._type,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.missions.createMission(user.sub, orgId, body);
+    // Express may deliver duplicate headers as an array; normalize to a single
+    // string (the contract defines Idempotency-Key as a single header).
+    const key = Array.isArray(idempotencyKey) ? idempotencyKey[0] : idempotencyKey;
+    return this.missions.createMission(user.sub, orgId, body, key);
   }
 
   @Get('organizations/:orgId/missions')

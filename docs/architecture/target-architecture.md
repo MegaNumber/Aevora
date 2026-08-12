@@ -61,11 +61,11 @@ horizontally scalable; the extraction seams are documented in §7.
 | Missions | `MissionsModule` | `@aevora/domain` · `@aevora/contracts` | ✅ simplified lifecycle; richer target in contracts |
 | Execution | `MissionsModule` + `services/workers` | `@aevora/queue` · `@aevora/events` | ✅ |
 | Evidence | `MissionsModule` (evidence table) | `@aevora/events` | ✅ in-DB JSON; artifact object storage roadmap (ADR-0013) |
-| Evaluation | — | `@aevora/domain` (contract) | 📐 designed, not implemented |
-| Economy / Escrow / Settlement | `LedgerModule` | `@aevora/domain` · `@aevora/contracts` | ✅ escrow + settlement + refund; disputes roadmap |
-| Disputes & Governance | — | `@aevora/domain` (contract) | 📐 designed, not implemented |
+| Evaluation | `EvaluationsModule` | `@aevora/domain` · `@aevora/contracts` | ✅ submit/approve/reject (gate before settlement in full lifecycle) |
+| Economy / Escrow / Settlement | `LedgerModule` | `@aevora/domain` · `@aevora/contracts` | ✅ escrow + settlement + refund; disputes settled via `DisputesModule` |
+| Disputes & Governance | `DisputesModule` + `GovernanceModule` | `@aevora/domain` · `@aevora/contracts` | ✅ disputes + versioned policies (ABAC spend-limit) |
 | Audit | `AuditService` (CommonModule) | — | ✅ append-only audit log |
-| Notifications | — | — | 📐 designed (realtime channel + in-app), not implemented |
+| Notifications | `NotificationsModule` | `@aevora/domain` · `@aevora/contracts` | ✅ per-user inbox + realtime fan-out from mission outcomes and disputes |
 | Observability | — | — | 📐 designed in `observability.md` |
 | Administration | Control Plane shell + authz | — | 📐 partial (roles in membership) |
 
@@ -104,7 +104,7 @@ contract tests in `packages/contracts` + `packages/events`.
 | Events | Typed envelope (id, type, schemaVersion, aggregate, timestamps, producer, correlationId, causationId) via outbox → Redis stream | `docs/contracts/events.md` · ADR-0012 |
 | Realtime | WebSocket (Socket.IO) gateway, JWT auth, org-scoped rooms, Redis pub/sub fan-out | `docs/architecture/realtime.md` · ADR-0008 |
 | AuthN | Interim: JWT (HS256) + scrypt in-repo. Target: OIDC/OAuth2 provider (Clerk managed / Keycloak self-hosted) | ADR-0014 |
-| AuthZ | Membership-scoped tenancy (RBAC roles OWNER/ADMIN/MEMBER); policy layer roadmap (ABAC) | `docs/architecture/security.md` |
+| AuthZ | Membership-scoped tenancy (RBAC roles OWNER/ADMIN/MEMBER); ABAC policy layer (spend-limit enforcement) | `docs/architecture/security.md` |
 | Persistence | PostgreSQL via Prisma (migrations committed), append-only ledger, outbox table | ADR-0011 · ADR-0003 |
 | Object storage | S3-compatible (MinIO dev → Cloudflare R2 prod) for evidence artifacts | ADR-0013 |
 | Observability | OTel traces/metrics, structured logs, Prometheus/Grafana/Loki | `docs/architecture/observability.md` · ADR-0016 |
@@ -116,9 +116,12 @@ contract tests in `packages/contracts` + `packages/events`.
 
 The implemented slice is a legitimate subset, not a throwaway:
 
-1. **Contracts already ahead of code** — the richer mission lifecycle, evaluation,
-   dispute, and reputation contracts are defined in `@aevora/domain` and
-   `docs/contracts/` before the code catches up. No contract-first breakage.
+1. **Contracts land before code** — the richer mission lifecycle, evaluation,
+   dispute, and reputation contracts were defined in `@aevora/domain` and
+   `docs/contracts/` before the code caught up. Evaluation, disputes, and
+   governance policies, and notifications are now implemented; the full
+   mission lifecycle, reputation history, and first-class capabilities remain
+   contract-first roadmap.
 2. **Auth migration:** keep the internal JWT+scrypt flow as the fallback local
    path while adding OIDC front-door (Clerk/Keycloak). Map IdP tokens to the
    existing `{ sub, email, orgId, role }` claims so guards change once.

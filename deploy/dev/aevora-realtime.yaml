@@ -1,0 +1,19 @@
+# Development overlay.
+replicaCount: 1
+
+image:
+  repository: aevora-realtime
+  tag: local
+  pullPolicy: IfNotPresent
+
+secrets:
+  existingSecret: ""
+
+config:
+  corsOrigin: http://localhost:3000
+
+autoscaling:
+  enabled: false
+
+pdb:
+  enabled: false

@@ -1,8 +1,10 @@
 # Aevora — Deployment Architecture
 
-> **Phase:** PROMPT 02 — Deployment target. **Decision:** Docker images →
-> GitHub Actions CI → container registry → Kubernetes (Helm) behind an ingress
-> gateway (ADR-0015).
+> **Phase:** PROMPT 09 — Implemented. **Decision:** Multi-stage non-root Docker
+> images → GitHub Actions CI (build + scan + Helm validation) → GHCR → Helm
+> charts with overlays → Kubernetes behind an ingress gateway (ADR-0015).
+> Dockerfiles: `apps/*/Dockerfile`, `services/*/Dockerfile`. Charts:
+> `infrastructure/helm/` (see its README). Overlays: `deploy/{dev,staging,prod}`.
 
 ---
 
@@ -13,23 +15,25 @@ Developer ──► git push ──► CI (GitHub Actions)
                               │  install (frozen lockfile)
                               │  prisma generate
                               │  typecheck · lint · test · build
-                              │  security scan (grype/trivy) 📐
+                              │  container build (4 images) + trivy scan
+                              │  helm lint · helm template · kubeconform
                               ▼
-                      Container registry
-                              │  (multi-stage, non-root, distroless-slim)
+                      Container registry (GHCR)
+                              │  (multi-stage, non-root, prod deps only)
                               ▼
-                      Helm upgrade (dev/staging/prod overlays)
+                      Helm upgrade (dev/staging/prod overlays) — cd.yml
                               ▼
                       Kubernetes cluster
                               │  ingress gateway (TLS) → services
                               ▼
-                      API · Realtime · Workers (+ Postgres/Redis, managed or in-cluster)
+                      API · Realtime · Workers · Control Plane
+                      (+ Postgres/Redis, managed or in-cluster)
 ```
 
 Environments are **overlays, not forks**: `deploy/dev|staging|prod` provide
 values differences (replicas, resources, domains, secrets) over one chart set.
-CD gates: staging deploys on push to main (after CI); production deploys require
-an approval.
+CD gates: staging deploys on push to main (after CI); production deploys
+require an approval (GitHub environment + `workflow_dispatch`).
 
 ## 2. Deployables (workloads)
 
@@ -39,24 +43,20 @@ an approval.
 | `aevora-realtime` | Node 24 | 5000 (WS) | HPA on connections | Redis adapter |
 | `aevora-workers` | Node 24 | none | Deployment (concurrency per pod) | BullMQ consumers |
 
-## 3. Helm structure (target)
+## 3. Helm structure (implemented)
 
 ```
-infrastructure/helm/
-├── charts/
-│   ├── aevora-api/
-│   ├── aevora-realtime/
-│   └── aevora-workers/
-└── (shared infra deps: postgres/redis or managed references)
-deploy/
-├── dev/values.yaml
-├── staging/values.yaml
-└── prod/values.yaml
+infrastructure/helm/charts/
+├── aevora-api/            # + pre-install/pre-upgrade migrate Job (hook)
+├── aevora-realtime/
+├── aevora-workers/
+└── aevora-control-plane/  # stateless Next.js standalone
+infrastructure/helm/README.md
 ```
 
 Each chart ships: `Deployment`, `Service`, `HorizontalPodAutoscaler`,
-`PodDisruptionBudget`, `NetworkPolicy`, probes, resource requests/limits, and
-RBAC (least privilege).
+`PodDisruptionBudget`, `NetworkPolicy`, `ConfigMap`, Secret references,
+probes, resource requests/limits, and a least-privilege `ServiceAccount`.
 
 ## 4. Kubernetes hardening
 
@@ -98,6 +98,9 @@ RBAC (least privilege).
 
 ## 8. Local dev parity
 
-`docker-compose.yml` runs Postgres 16 + Redis 7 with healthchecks; `pnpm dev`
-runs API, realtime, workers, and the Control Plane locally. The Helm overlay
-values mirror the compose defaults so dev/prod drift stays minimal.
+`docker-compose.yml` runs Postgres 16 + Redis 7 by default; the `app` profile
+adds containerized API/realtime/workers/Control Plane/migrate, and the
+`observability` profile adds the OTel collector, Prometheus, Alertmanager,
+Loki, Tempo, Promtail, and Grafana (:3001). `pnpm dev` still runs everything
+from source. The Helm overlay values mirror the compose defaults so dev/prod
+drift stays minimal.

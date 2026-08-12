@@ -5,8 +5,8 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { ERROR_CODES, type ErrorCode } from '@aevora/contracts';
+import { getCorrelationId, resolveCorrelationId } from './correlation';
 
 function codeForStatus(status: number): ErrorCode {
   switch (status) {
@@ -44,9 +44,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }>();
     const request = ctx.getRequest<{ headers: Record<string, string | string[] | undefined> }>();
 
-    const header = request.headers['x-correlation-id'];
+    // Prefer the ALS correlation context (set by the middleware); fall back to
+    // the request header for robustness.
+    const contextId = getCorrelationId();
     const correlationId =
-      typeof header === 'string' && header.length > 0 ? header : randomUUID();
+      contextId !== 'unknown'
+        ? contextId
+        : resolveCorrelationId(request.headers['x-correlation-id']);
     response.setHeader('x-correlation-id', correlationId);
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;

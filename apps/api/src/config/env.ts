@@ -12,6 +12,13 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   STREAM_NAME: z.string().default('aevora:events'),
   REALTIME_CHANNEL: z.string().default('aevora:realtime'),
+  // Observability (PROMPT 08)
+  LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
+  OTEL_SERVICE_NAME: z.string().default('aevora-api'),
+  /** OTLP endpoint (e.g. http://otel-collector:4318) — traces export when set. */
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional(),
+  /** Standalone Prometheus + health port for this process (9464). */
+  METRICS_PORT: z.coerce.number().int().positive().default(9464),
 });
 
 const parsed = envSchema.safeParse(process.env);

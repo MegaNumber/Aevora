@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { getToken } from './api';
+import { getTraceparent, telemetry } from './telemetry';
 import type { LiveEvent } from './types';
 
 const REALTIME_URL = process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:5000';
@@ -64,13 +65,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     }
 
     const client = io(REALTIME_URL, {
-      auth: { token },
+      // traceparent lets the gateway attribute socket logs to the session trace.
+      auth: { token, traceparent: getTraceparent() },
       transports: ['websocket'],
       reconnectionAttempts: Infinity,
     });
 
-    client.on('connect', () => setConnected(true));
-    client.on('disconnect', () => setConnected(false));
+    client.on('connect', () => {
+      setConnected(true);
+      telemetry.realtime('connected');
+    });
+    client.on('disconnect', (reason) => {
+      setConnected(false);
+      telemetry.realtime('disconnected', reason);
+    });
+    client.on('connect_error', (error) => telemetry.realtime('error', error.message));
     // Socket payloads are runtime data — the gateway sends arbitrary event shapes.
     client.on('event', (event: unknown) => {
       const raw = event as Record<string, unknown>;

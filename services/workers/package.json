@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aevora/queue": "workspace:*",
+    "@aevora/telemetry": "workspace:*",
     "bullmq": "^5.34.0",
     "dotenv": "^17.0.0",
     "ioredis": "^5.4.2"

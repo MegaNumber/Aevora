@@ -177,6 +177,13 @@ export interface ReputationProfile {
 export const EVALUATION_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED'] as const;
 export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
 
+export const EVALUATION_TRANSITIONS: Record<EvaluationStatus, readonly EvaluationStatus[]> = {
+  DRAFT: ['SUBMITTED'],
+  SUBMITTED: ['APPROVED', 'REJECTED'],
+  APPROVED: [],
+  REJECTED: [],
+};
+
 export interface Evaluation {
   id: string;
   missionId: string;
@@ -189,6 +196,21 @@ export interface Evaluation {
 
 export const DISPUTE_STATUSES = ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'REJECTED'] as const;
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+
+export const DISPUTE_TRANSITIONS: Record<DisputeStatus, readonly DisputeStatus[]> = {
+  OPEN: ['UNDER_REVIEW', 'RESOLVED', 'REJECTED'],
+  UNDER_REVIEW: ['RESOLVED', 'REJECTED'],
+  RESOLVED: [],
+  REJECTED: [],
+};
+
+export function assertDisputeTransition(from: DisputeStatus, to: DisputeStatus): void {
+  assertTransition(DISPUTE_TRANSITIONS, from, to, 'Dispute');
+}
+
+export function assertEvaluationTransition(from: EvaluationStatus, to: EvaluationStatus): void {
+  assertTransition(EVALUATION_TRANSITIONS, from, to, 'Evaluation');
+}
 
 export interface Dispute {
   id: string;
@@ -222,6 +244,21 @@ export interface Notification {
   readAt: Date | null;
   createdAt: Date;
 }
+
+/**
+ * Canonical notification types the platform emits. Notifications are per-user,
+ * org-scoped summaries of domain activity (mission outcomes, disputes,
+ * evaluations) — they carry display hints (missionId, title), never secrets.
+ */
+export const NOTIFICATION_TYPES = [
+  'mission.succeeded',
+  'mission.failed',
+  'mission.cancelled',
+  'dispute.raised',
+  'dispute.resolved',
+  'evaluation.submitted',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface Role {
   id: string;

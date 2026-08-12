@@ -1,0 +1,129 @@
+# GitOps CD — code → CI → image → manifest → deployment → health verification.
+#
+# Flow: CI (ci.yml) verifies + builds images on main. This workflow renders the
+# Helm manifests for staging and production and:
+#   1. Uploads them as artifacts (ArgoCD-style sync source), or
+#   2. Applies them directly when cluster credentials are configured
+#      (KUBECONFIG_B64 + KUBE_NAMESPACE secrets).
+#
+# Production deploys require an environment approval gate (GitHub
+# environments); staging deploys automatically.
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Render staging manifests
+        run: |
+          mkdir -p /tmp/manifests/staging
+          for chart in api realtime workers control-plane; do
+            helm template "aevora-$chart" "infrastructure/helm/charts/aevora-$chart" \
+              -f "deploy/staging/aevora-$chart.yaml" \
+              --namespace aevora-staging > "/tmp/manifests/staging/$chart.yaml"
+          done
+      - name: Render production manifests
+        run: |
+          mkdir -p /tmp/manifests/production
+          for chart in api realtime workers control-plane; do
+            helm template "aevora-$chart" "infrastructure/helm/charts/aevora-$chart" \
+              -f "deploy/prod/aevora-$chart.yaml" \
+              --namespace aevora-prod > "/tmp/manifests/production/$chart.yaml"
+          done
+      - name: Upload manifests (sync source for ArgoCD / human review)
+        uses: actions/upload-artifact@v4
+        with:
+          name: helm-manifests
+          path: /tmp/manifests/
+
+  deploy-staging:
+    name: Deploy staging
+    runs-on: ubuntu-latest
+    needs: render
+    environment: staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.KUBECONFIG_B64 != ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure kubectl
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+          KUBE_NAMESPACE: aevora-staging
+        run: |
+          echo "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+          chmod 600 /tmp/kubeconfig
+          echo "KUBECONFIG=/tmp/kubeconfig" >> "$GITHUB_ENV"
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Helm upgrade (staging)
+        run: |
+          helm upgrade --install --wait --timeout 10m \
+            --namespace "$KUBE_NAMESPACE" \
+            -f deploy/staging/aevora-api.yaml infrastructure/helm/charts/aevora-api \
+            aevora-api
+          helm upgrade --install --wait --timeout 10m \
+            --namespace "$KUBE_NAMESPACE" \
+            -f deploy/staging/aevora-realtime.yaml infrastructure/helm/charts/aevora-realtime \
+            aevora-realtime
+          helm upgrade --install --wait --timeout 10m \
+            --namespace "$KUBE_NAMESPACE" \
+            -f deploy/staging/aevora-workers.yaml infrastructure/helm/charts/aevora-workers \
+            aevora-workers
+          helm upgrade --install --wait --timeout 10m \
+            --namespace "$KUBE_NAMESPACE" \
+            -f deploy/staging/aevora-control-plane.yaml infrastructure/helm/charts/aevora-control-plane \
+            aevora-control-plane
+      - name: Verify health
+        run: |
+          kubectl --namespace "$KUBE_NAMESPACE" rollout status deployment/aevora-api --timeout=5m
+          kubectl --namespace "$KUBE_NAMESPACE" rollout status deployment/aevora-control-plane --timeout=5m
+
+  deploy-prod:
+    name: Deploy production
+    runs-on: ubuntu-latest
+    needs: render
+    environment: production
+    if: github.event_name == 'workflow_dispatch' && secrets.KUBECONFIG_B64 != ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure kubectl
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+          KUBE_NAMESPACE: aevora-prod
+        run: |
+          echo "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+          chmod 600 /tmp/kubeconfig
+          echo "KUBECONFIG=/tmp/kubeconfig" >> "$GITHUB_ENV"
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Helm upgrade (production, approval-gated)
+        run: |
+          for chart in api realtime workers control-plane; do
+            helm upgrade --install --wait --timeout 15m \
+              --namespace "$KUBE_NAMESPACE" \
+              -f "deploy/prod/aevora-$chart.yaml" \
+              "infrastructure/helm/charts/aevora-$chart" \
+              "aevora-$chart"
+          done
+      - name: Verify health
+        run: |
+          for chart in api realtime workers control-plane; do
+            kubectl --namespace "$KUBE_NAMESPACE" rollout status "deployment/aevora-$chart" --timeout=5m
+          done

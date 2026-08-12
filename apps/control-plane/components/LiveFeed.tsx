@@ -2,17 +2,9 @@
 
 import { Activity, Radio } from 'lucide-react';
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyState, StatusPill, cn } from '@aevora/ui';
+import { timeAgo } from '@/lib/format';
 import { useRealtime } from '@/lib/realtime';
 import type { LiveEvent } from '@/lib/types';
-
-function timeAgo(iso: string): string {
-  const seconds = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 5) return 'just now';
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.floor(minutes / 60)}h ago`;
-}
 
 export function LiveFeed() {
   const { events, connected } = useRealtime();

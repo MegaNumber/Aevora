@@ -1,0 +1,120 @@
+# Aevora API — default values (development-friendly). Environment overlays in
+# deploy/{dev,staging,prod}/values.yaml override these. Production secrets are
+# never placed here — set secrets.existingSecret to a pre-created Secret.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/aevora/aevora-api
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+service:
+  type: ClusterIP
+  port: 4000
+  metricsPort: 9464
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: api.aevora.local
+      paths:
+        - path: /
+          pathType: Prefix
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: aevora-api
+
+config:
+  logFormat: json
+  otelServiceName: aevora-api
+  # Collector in the observability namespace (set "" to disable trace export).
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4318
+  corsOrigin: http://localhost:3000
+  streamName: aevora:events
+  realtimeChannel: aevora:realtime
+
+# Secrets. Production overlays reference an existing Secret by name and keep
+# values out of Git. Dev overlays may set create: true (dev-only credentials).
+secrets:
+  create: false
+  existingSecret: ""
+  databaseUrl: ""
+  redisUrl: ""
+  jwtSecret: ""
+  internalApiKey: ""
+
+# Database/Redis access for the migration job and NetworkPolicy egress.
+database:
+  host: postgres
+  port: 5432
+redis:
+  host: redis
+  port: 6379
+
+probes:
+  livenessPath: /api/v1/health
+  readinessPath: /api/v1/health
+
+networkPolicy:
+  enabled: true
+  # Ingress sources beyond the same-namespace control-plane (e.g. the ingress
+  # controller namespace). Add namespace selectors here as needed.
+  extraIngressNamespaceSelectors: []

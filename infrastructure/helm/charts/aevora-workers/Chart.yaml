@@ -1,0 +1,9 @@
+apiVersion: v2
+name: aevora-workers
+description: Aevora Workers — BullMQ mission execution runtime
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - aevora
+  - workers

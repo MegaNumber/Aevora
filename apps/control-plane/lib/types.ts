@@ -102,3 +102,74 @@ export interface LiveEvent {
   title?: string;
   [key: string]: unknown;
 }
+
+export interface NotificationDto {
+  id: string;
+  userId: string;
+  orgId: string;
+  type: string;
+  payload: Record<string, unknown> | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface UnreadCountDto {
+  count: number;
+}
+
+/** Shape of GET /auth/me — claims cache of the active principal. */
+export interface MeDto {
+  user: {
+    sub: string;
+    email: string;
+    orgId: string | null;
+    role: 'OWNER' | 'ADMIN' | 'MEMBER' | null;
+  };
+}
+
+export interface DisputeDto {
+  id: string;
+  missionId: string;
+  orgId: string;
+  raisedBy: string;
+  reason: string;
+  status: 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'REJECTED';
+  decision: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  mission?: { id: string; title: string };
+}
+
+export interface EvaluationDto {
+  id: string;
+  missionId: string;
+  evaluatorId: string;
+  score: number;
+  rubricId: string | null;
+  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+  submittedAt: string;
+  mission?: { id: string; title: string };
+}
+
+export interface PolicyDto {
+  id: string;
+  orgId: string;
+  kind: string;
+  version: number;
+  rules: Record<string, unknown>;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface MarkReadResponseDto {
+  updated: number;
+}
+
+export interface ClientTelemetryEvent {
+  kind: 'route' | 'api' | 'realtime' | 'workflow';
+  route?: string;
+  durationMs?: number;
+  status?: number;
+  error?: string;
+  timestamp?: string;
+}

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: aevora-api
+description: Aevora API — modular monolith (auth, orgs, agents, missions, ledger, governance)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - aevora
+  - api

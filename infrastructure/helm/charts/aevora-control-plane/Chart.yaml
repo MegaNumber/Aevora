@@ -1,0 +1,10 @@
+apiVersion: v2
+name: aevora-control-plane
+description: Aevora Control Plane — Next.js operator UI (stateless)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - aevora
+  - control-plane
+  - ui

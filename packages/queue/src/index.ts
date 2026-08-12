@@ -22,6 +22,11 @@ export interface MissionExecutionJobData {
   objective: string;
   /** Ordered steps the worker should execute (progress is reported per step). */
   steps: string[];
+  /** W3C traceparent of the originating request (PROMPT 08) — the worker adopts
+   * it so its logs/spans link back to the API request that created the mission. */
+  traceparent?: string;
+  /** Correlation id of the originating request. */
+  correlationId?: string;
 }
 
 export interface MissionExecutionResult {

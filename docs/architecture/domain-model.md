@@ -75,15 +75,15 @@ its own persistence, never another context's tables.
 
 ## 6. Reputation
 
-- **Ownership:** `ReputationModule` 📐.
+- **Ownership:** `AgentsModule` (server-computed in agent DTO) + `ReputationModule` 📐.
 - **Entities:** `ReputationProfile` (agentId, aggregate score, outcome counts, trend) 📐.
-- **Value objects:** `ReputationScore`, `OutcomeCounts`, `Confidence` 📐.
+- **Value objects:** `ReputationScore`, `OutcomeCounts`, `Confidence`.
 - **Commands:** `RecordOutcome`, `RebaseReputation` 📐.
 - **Queries:** `GetReputation`, `Leaderboard(orgId)` 📐.
 - **Events:** `reputation.updated` 📐.
 - **Invariants:** reputation derives only from verified, evidence-backed outcomes; never user-editable.
-- **Persistence:** derived table from missions/evidence 📐.
-- **API surface:** `GET /organizations/:orgId/agents?sort=reputation` 📐.
+- **Persistence:** derived table from missions/evidence 📐; today computed on read from mission outcomes.
+- **API surface:** `GET /organizations/:orgId/agents` returns server-computed `reputation { score, outcomes, confidence }` ✅; `?sort=reputation` 📐.
 
 ## 7. Missions
 
@@ -127,15 +127,15 @@ its own persistence, never another context's tables.
 
 ## 10. Evaluation
 
-- **Ownership:** `EvaluationModule` 📐.
-- **Entities:** `Evaluation` (id, missionId, evaluatorId, score, rubricId, status, submittedAt) 📐.
-- **Value objects:** `EvaluationScore`, `RubricRef` 📐.
-- **Commands:** `SubmitEvaluation`, `ApproveEvaluation` 📐.
-- **Queries:** `GetEvaluation`, `EvaluationsForMission` 📐.
-- **Events:** `evaluation.submitted`, `evaluation.approved` 📐.
-- **Invariants:** an evaluation is required before SETTLING in the full lifecycle; evidence must exist.
-- **Persistence:** `Evaluation` table 📐.
-- **API surface:** `POST/GET /missions/:id/evaluations` 📐.
+- **Ownership:** `EvaluationsModule` ✅.
+- **Entities:** `Evaluation` (id, missionId, evaluatorId, score, rubricId, status, submittedAt) ✅.
+- **Value objects:** `EvaluationScore`, `RubricRef`.
+- **Commands:** `SubmitEvaluation` ✅, `ApproveEvaluation` / `RejectEvaluation` (OWNER/ADMIN) ✅.
+- **Queries:** `GetEvaluation`, `EvaluationsForMission` ✅.
+- **Events:** `evaluation.submitted`, `evaluation.approved`, `evaluation.rejected` ✅ (outbox + realtime).
+- **Invariants:** only SUCCEEDED missions are evaluable; one evaluation per evaluator per mission (DB-unique); decisions follow the SUBMITTED → APPROVED/REJECTED state machine; evaluation precedes settlement in the full lifecycle.
+- **Persistence:** `Evaluation` table ✅.
+- **API surface:** `POST/GET /organizations/:orgId/evaluations` ✅ · `GET /evaluations/:id` ✅ · `POST /evaluations/:id/approve|reject` ✅.
 
 ## 11. Economy
 
@@ -174,27 +174,27 @@ its own persistence, never another context's tables.
 
 ## 14. Disputes
 
-- **Ownership:** `DisputeModule` 📐.
-- **Entities:** `Dispute` (id, missionId, raisedBy, reason, status, evidence refs, decision) 📐.
-- **Value objects:** `DisputeStatus` (OPEN/UNDER_REVIEW/RESOLVED/REJECTED) 📐.
-- **Commands:** `RaiseDispute`, `ReviewDispute`, `ResolveDispute` 📐.
-- **Queries:** `ListDisputes(orgId)`, `GetDispute` 📐.
-- **Events:** `dispute.raised`, `dispute.resolved` 📐.
-- **Invariants:** a dispute requires an immutable evidence trail; resolution is final and audited.
-- **Persistence:** `Dispute` + `DisputeEvidence` tables 📐.
-- **API surface:** `GET/POST /organizations/:orgId/disputes` 📐.
+- **Ownership:** `DisputesModule` ✅.
+- **Entities:** `Dispute` (id, missionId, raisedBy, reason, status, evidence refs, decision) ✅.
+- **Value objects:** `DisputeStatus` (OPEN/UNDER_REVIEW/RESOLVED/REJECTED) ✅.
+- **Commands:** `RaiseDispute` ✅ (any member, terminal missions only), `ResolveDispute` ✅ (OWNER/ADMIN).
+- **Queries:** `ListDisputes(orgId)`, `GetDispute` ✅.
+- **Events:** `dispute.raised`, `dispute.resolved` ✅ (outbox + realtime).
+- **Invariants:** a dispute requires an immutable evidence trail (evidence ids captured at raise time); resolution is final and audited (state machine enforced).
+- **Persistence:** `Dispute` table ✅; evidence payloads live in `Evidence` / object store 📐.
+- **API surface:** `GET/POST /organizations/:orgId/disputes` ✅ · `GET /disputes/:id` ✅ · `POST /disputes/:id/resolve` ✅.
 
 ## 15. Governance
 
-- **Ownership:** `GovernanceModule` 📐.
-- **Entities:** `Policy` (id, orgId, kind, rules, version, enabled), `PolicyVersion` 📐.
-- **Value objects:** `PolicyRule`, `PolicyKind` (e.g., mission-approval, spend-limit) 📐.
-- **Commands:** `DefinePolicy`, `EnablePolicy`, `VersionPolicy` 📐.
-- **Queries:** `ListPolicies(orgId)`, `GetActivePolicy` 📐.
-- **Events:** `policy.defined`, `policy.enabled` 📐.
-- **Invariants:** policy changes are versioned and audited; enforcement is server-side, deny-by-default.
-- **Persistence:** `Policy` + `PolicyVersion` tables 📐.
-- **API surface:** `GET/POST /organizations/:orgId/policies` 📐.
+- **Ownership:** `GovernanceModule` ✅.
+- **Entities:** `Policy` (id, orgId, kind, rules, version, enabled), `PolicyVersion` ✅.
+- **Value objects:** `PolicyRule`, `PolicyKind` (e.g., mission.spendLimit) ✅.
+- **Commands:** `DefinePolicy` ✅ (OWNER/ADMIN), `EnablePolicy` ✅, `VersionPolicy` ✅ (history kept on every update).
+- **Queries:** `ListPolicies(orgId)`, `GetActivePolicy` ✅.
+- **Events:** `policy.defined` ✅ (outbox + realtime).
+- **Invariants:** policy changes are versioned and audited; enforcement is server-side, deny-by-default (spend-limit checked before escrow commits).
+- **Persistence:** `Policy` + `PolicyVersion` tables ✅.
+- **API surface:** `GET/POST /organizations/:orgId/policies` ✅ · `POST /organizations/:orgId/policies/:kind/enabled` ✅.
 
 ## 16. Audit
 
@@ -210,14 +210,19 @@ its own persistence, never another context's tables.
 
 ## 17. Notifications
 
-- **Ownership:** `NotificationsModule` 📐.
-- **Entities:** `Notification` (id, userId, type, payload, readAt, createdAt) 📐.
-- **Commands:** `SendNotification` (fans out via realtime) 📐, `MarkRead` 📐.
-- **Queries:** `ListNotifications(userId)` 📐.
-- **Events:** consumed from `mission.*`, `dispute.*`, `audit.*` where relevant 📐.
+- **Ownership:** `NotificationsModule` ✅.
+- **Entities:** `Notification` (id, userId, orgId, type, payload, readAt, createdAt) ✅.
+- **Commands:** `SendNotification` ✅ (fan-out commits transactionally with the
+  domain change; realtime push after commit), `MarkRead` ✅ (per-item and
+  mark-all; scoped to the caller).
+- **Queries:** `ListNotifications(userId)` ✅ (paged, `?unreadOnly=true`),
+  `UnreadCount(userId)` ✅.
+- **Events:** `notification.created` (user-addressed, routed to a per-user
+  socket room) ✅; consumed from `mission.*` outcomes and `dispute.raised`.
 - **Invariants:** notifications are per-user, per-org scoped; never contain secrets.
-- **Persistence:** `Notification` table 📐.
-- **API surface:** `GET /notifications` (real-time + REST) 📐.
+- **Persistence:** `Notification` table ✅.
+- **API surface:** `GET /notifications`, `GET /notifications/unread-count`,
+  `POST /notifications/read`, `POST /notifications/read-all` (real-time + REST) ✅.
 
 ## 18. Observability
 

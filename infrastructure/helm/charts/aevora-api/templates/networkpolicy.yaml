@@ -1,0 +1,56 @@
+{{- if .Values.networkPolicy.enabled }}
+# Deny-by-default: only the Control Plane (and optional ingress namespaces)
+# may reach the API; the API may only reach Postgres, Redis, and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "aevora-api.fullname" . }}
+  labels:
+    {{- include "aevora-api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "aevora-api.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        # Control Plane (same namespace by default).
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aevora-control-plane
+        # Optional external ingress sources (ingress controller namespaces).
+        {{- range .Values.networkPolicy.extraIngressNamespaceSelectors }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.port }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: {{ .Values.database.host }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.database.port }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app: {{ .Values.redis.host }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port }}
+    # DNS resolution for service discovery.
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}

@@ -13,7 +13,12 @@
  */
 
 import { z } from 'zod';
-import { AGENT_STATUSES, LEDGER_KINDS, LEDGER_STATUSES } from '@aevora/domain';
+import {
+  AGENT_STATUSES,
+  DISPUTE_STATUSES,
+  LEDGER_KINDS,
+  LEDGER_STATUSES,
+} from '@aevora/domain';
 
 // ───────────────────────────── Event envelope ─────────────────────────────
 
@@ -134,6 +139,43 @@ export const eventSchemas = {
     amount: z.string(),
     status: z.enum(LEDGER_STATUSES),
   }),
+  'dispute.raised': z.object({
+    disputeId: z.string(),
+    missionId: z.string(),
+    orgId: z.string(),
+    raisedBy: z.string(),
+    reason: z.string(),
+  }),
+  'dispute.resolved': z.object({
+    disputeId: z.string(),
+    missionId: z.string(),
+    orgId: z.string(),
+    status: z.enum(DISPUTE_STATUSES),
+    decision: z.string().nullable(),
+  }),
+  'evaluation.submitted': z.object({
+    evaluationId: z.string(),
+    missionId: z.string(),
+    orgId: z.string(),
+    evaluatorId: z.string(),
+    score: z.number(),
+  }),
+  'policy.defined': z.object({
+    policyId: z.string(),
+    orgId: z.string(),
+    kind: z.string(),
+    version: z.number(),
+    enabled: z.boolean(),
+  }),
+  // Notifications are derived inbox data: today they ride the realtime pub/sub
+  // (user-addressed), not the durable stream. The schema is the contract for a
+  // future notification service (see target-architecture.md extraction seams).
+  'notification.created': z.object({
+    notificationId: z.string(),
+    userId: z.string(),
+    orgId: z.string(),
+    type: z.string(),
+  }),
 } satisfies Record<string, z.ZodTypeAny>;
 
 export type DomainEventType = keyof typeof eventSchemas;
@@ -186,4 +228,8 @@ export const realtimeEventTypes = [
   'agent.registered',
   'agent.statusChanged',
   'agent.trustUpdated',
+  'dispute.raised',
+  'dispute.resolved',
+  'evaluation.submitted',
+  'notification.created',
 ] as const;

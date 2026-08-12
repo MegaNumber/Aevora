@@ -1,0 +1,23 @@
+# Development overlay — local credentials are committed on purpose (dev only).
+replicaCount: 1
+
+image:
+  repository: aevora-api
+  tag: local
+  pullPolicy: IfNotPresent
+
+config:
+  corsOrigin: http://localhost:3000
+
+secrets:
+  create: true
+  databaseUrl: postgresql://aevora:aevora@postgres:5432/aevora
+  redisUrl: redis://redis:6379
+  jwtSecret: dev-jwt-secret-change-me-0123456789abcdef
+  internalApiKey: dev-internal-key-change-me-0123456789
+
+autoscaling:
+  enabled: false
+
+pdb:
+  enabled: false

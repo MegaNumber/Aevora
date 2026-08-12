@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aevora-api.fullname" . }}-config
+  labels:
+    {{- include "aevora-api.labels" . | nindent 4 }}
+data:
+  LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  OTEL_SERVICE_NAME: {{ .Values.config.otelServiceName | quote }}
+  CORS_ORIGIN: {{ .Values.config.corsOrigin | quote }}
+  STREAM_NAME: {{ .Values.config.streamName | quote }}
+  REALTIME_CHANNEL: {{ .Values.config.realtimeChannel | quote }}
+  {{- if .Values.config.otlpEndpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.otlpEndpoint | quote }}
+  {{- end }}

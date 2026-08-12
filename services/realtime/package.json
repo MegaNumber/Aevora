@@ -11,6 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@aevora/telemetry": "workspace:*",
     "@socket.io/redis-adapter": "^8.3.0",
     "dotenv": "^17.0.0",
     "ioredis": "^5.4.2",

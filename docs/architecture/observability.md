@@ -1,8 +1,10 @@
 # Aevora — Observability Architecture
 
-> **Phase:** PROMPT 02 — Observability target. **Decision:** OpenTelemetry-compatible
-> instrumentation; Prometheus metrics, structured logs (Loki), Grafana
-> dashboards (ADR-0016).
+> **Phase:** PROMPT 08 — Implemented. **Stack:** OpenTelemetry-compatible trace
+> context + OTLP export, Prometheus metrics, structured JSON logs (Loki),
+> Grafana dashboards, Prometheus alerting (ADR-0016). All configuration lives
+> under `infrastructure/observability/`; alerts are documented in
+> [alerts.md](alerts.md).
 
 ---
 
@@ -10,10 +12,10 @@
 
 | Pillar | Backend | Frontend |
 |---|---|---|
-| Logs | Structured JSON to stdout → Loki | Console + Web Vitals to analytics (roadmap) |
-| Metrics | Prometheus `/metrics` (OTel SDK) | RUM metrics (roadmap) |
-| Traces | OTel SDK → OTLP collector → Tempo/Jaeger | Traces for realtime + data fetches (roadmap) |
-| Audit events | `AuditLog` table (business truth) | — |
+| Logs | Structured JSON to stdout → Loki (promtail) | `POST /telemetry/events` (sanitized) + console |
+| Metrics | Prometheus scrape from dedicated ports: API `:9464`, workers `:9465`, realtime `:9466` | Client events → `aevora_frontend_telemetry_events_total` |
+| Traces | OTel SDK (W3C traceparent) → OTLP collector → Tempo | `traceparent` echoed by the API; client continues correlation |
+| Audit events | `AuditLog` table (append-only, now with `outcome`) | — |
 
 ## 2. Correlation model
 
@@ -33,24 +35,28 @@
 - Never log secrets, tokens, or evidence payloads; PII minimized.
 - Audit is separate from logs (business append-only table, §5).
 
-## 4. Metrics (initial set)
+## 4. Metrics (implemented)
 
 | Metric | Source | Why |
 |---|---|---|
-| `http_requests_total{route,status}` | API | SLO error budget |
-| `http_request_duration_seconds` | API | latency SLOs |
-| `mission_outcomes_total{status}` | API | business health |
-| `mission_execution_duration_seconds` | workers | runtime efficiency |
-| `outbox_pending` | API fabric relay | lag = stuck events |
-| `stream_lag` (redis) | relay vs stream | consumer health |
-| `socket_connections` | realtime | capacity planning |
-| `queue_depth` | workers (BullMQ) | autoscaling signal |
+| `aevora_http_requests_total{route,method,status}` | API middleware | SLO error budget |
+| `aevora_http_request_duration_seconds{route,method}` | API middleware | latency SLOs |
+| `aevora_mission_outcomes_total{status}` | API (completion/cancel) | business health |
+| `aevora_worker_job_duration_seconds` / `aevora_worker_jobs_total` | workers | runtime efficiency |
+| `aevora_outbox_pending` + relay counters | API poller + fabric relay | lag = stuck events |
+| `aevora_realtime_socket_connections` / `_messages_delivered_total` | realtime | capacity planning |
+| `aevora_worker_queue_depth` | workers + API pollers | autoscaling signal |
+| `aevora_db_up` | API health + poller | database health |
+| `aevora_agents_total` / `aevora_agent_trust_avg` | API agents list | agent network health |
+| `aevora_audit_records_total` | audit service | compliance activity |
+| `aevora_frontend_telemetry_events_total{kind}` | `/telemetry/events` | frontend health |
 
 ## 5. Audit events (business observability)
 
-`AuditLog` records who did what, to which aggregate, in which org. It is the
-source for compliance views and dispute resolution (immutable, append-only).
-Roadmap: expose `GET /organizations/:orgId/audit` in the Control Plane.
+`AuditLog` records who did what, to which aggregate, in which org, with
+outcome + correlation. It is the source for compliance views and dispute
+resolution (immutable, append-only). Roadmap: expose
+`GET /organizations/:orgId/audit` in the Control Plane.
 
 ## 6. Alerting
 
@@ -72,15 +78,18 @@ Roadmap: expose `GET /organizations/:orgId/audit` in the Control Plane.
 - Real-time connection state (`live/offline` pill already in the UI) logged as
   an event; reconnect churn surfaced as a metric.
 
-## 9. Tooling layout
+## 9. Tooling layout (implemented)
 
 ```
-API / workers / realtime  ──OTel SDK──►  OTLP collector
-                                                ├──► Prometheus (metrics)
-                                                ├──► Loki (logs)
-                                                └──► Tempo/Jaeger (traces)
-                                                       └──► Grafana
+Browser ──(x-correlation-id / traceparent + /telemetry/events)──► API
+API / workers / realtime  ──OTLP──► otel-collector ──► Tempo (traces)
+API :9464 / workers :9465 / realtime :9466 ──scrape──► Prometheus
+                                                    ├─ rules ─► Alertmanager
+                                                    └─ datasource ─► Grafana
+stdout (structured JSON) ──promtail──► Loki ──► Grafana
 ```
 
-Local dev: optional collector via `docker-compose` overlay; CI publishes
-coverage and lint results to the dashboard (roadmap).
+Local dev: `docker compose --profile observability up -d` brings the whole
+stack (collector, Prometheus, Alertmanager, Loki, Tempo, Promtail, Grafana on
+:3001). Dashboards and alert rules are provisioned from
+`infrastructure/observability/`.

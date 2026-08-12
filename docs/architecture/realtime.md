@@ -39,7 +39,10 @@ Postgres.
 - `mission.created | started | completed | cancelled`
 - `execution.started | progress | completed`
 - `agent.registered | statusChanged | trustUpdated`
-- (roadmap) `notification.*`, `dispute.*`, `system.health`
+- `evaluation.submitted | approved | rejected`
+- `dispute.raised | resolved`
+- `policy.defined`
+- (roadmap) `notification.*`, `system.health`
 
 All messages carry `{ type, orgId, timestamp, payload }` plus optional
 `missionId/executionId/agentId` for room routing and client dedup keys.

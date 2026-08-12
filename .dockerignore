@@ -1,0 +1,22 @@
+# Keep build contexts minimal — the Dockerfiles install from the lockfile.
+node_modules
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+# Stale incremental caches would make tsc skip emitting (no dist) in a clean
+# container where dist is excluded — break the no-op before it breaks the build.
+**/*.tsbuildinfo
+.git
+.github
+.dockerignore
+*.log
+**/.env
+**/.env.*
+!.env.example
+coverage
+.DS_Store
+docs
+scripts
+infrastructure
+deploy

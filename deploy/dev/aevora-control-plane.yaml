@@ -1,0 +1,16 @@
+# Development overlay.
+replicaCount: 1
+
+image:
+  repository: aevora-control-plane
+  tag: local
+  pullPolicy: IfNotPresent
+
+ingress:
+  enabled: false
+
+autoscaling:
+  enabled: false
+
+pdb:
+  enabled: false

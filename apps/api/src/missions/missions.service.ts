@@ -12,6 +12,8 @@ import {
   type MissionExecutionJobData,
 } from '@aevora/queue';
 import { TRUST_DELTA_FAILURE, TRUST_DELTA_SUCCESS, applyTrustDelta, idempotencyKey } from '@aevora/domain';
+import { getCorrelationId } from '../common/correlation';
+import { getTraceContext, makeTraceparent } from '@aevora/telemetry';
 import type {
   CreateMissionInput,
   InternalExecutionCompleteInput,
@@ -23,7 +25,10 @@ import { AuditService } from '../audit/audit.service';
 import { FabricService } from '../fabric/fabric.service';
 import { QueueService } from '../queue/queue.service';
 import { OrgsService } from '../orgs/orgs.service';
+import { PoliciesService } from '../governance/policies.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { isUniqueConstraintError } from '../common/prisma-error';
+import { recordMissionOutcome } from '../metrics/registry';
 
 const DEFAULT_STEPS = [
   'Analyze the mission objective',
@@ -45,10 +50,24 @@ export class MissionsService {
     private readonly fabric: FabricService,
     private readonly queue: QueueService,
     private readonly orgs: OrgsService,
+    private readonly policies: PoliciesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  async createMission(userId: string, orgId: string, input: CreateMissionInput) {
+  async createMission(
+    userId: string,
+    orgId: string,
+    input: CreateMissionInput,
+    clientIdempotencyKey?: string,
+  ) {
     await this.orgs.assertMembership(userId, orgId);
+
+    // Idempotency: a replay of the same create (same Idempotency-Key, same
+    // org) returns the original mission instead of duplicating money flow.
+    if (clientIdempotencyKey) {
+      const duplicate = await this.findIdempotentDuplicate(orgId, clientIdempotencyKey);
+      if (duplicate) return duplicate;
+    }
 
     const agent = await this.prisma.agent.findFirst({ where: { id: input.agentId, orgId } });
     if (!agent) throw new NotFoundException('Agent not found in this organization');
@@ -61,59 +80,87 @@ export class MissionsService {
     });
     if (!workspace) throw new NotFoundException('Workspace not found in this organization');
 
+    // ABAC-style governance hook: the org's spend-limit policy can refuse the
+    // escrow before any money moves (deny-by-default on violation). Runs after
+    // existence checks so a client with an invalid agentId sees NOT_FOUND, not
+    // a misleading policy refusal.
+    await this.policies.assertCanFundMission(orgId, input.escrowAmount);
+
     const escrowAmount = input.escrowAmount.toFixed(2);
     const steps = [truncate(input.objective, 90), ...DEFAULT_STEPS.slice(1)];
 
-    const { mission, execution } = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.mission.create({
-        data: {
-          orgId,
-          workspaceId: workspace.id,
-          title: input.title,
-          objective: input.objective,
-          agentId: agent.id,
-          escrowAmount,
-          status: 'PENDING',
-        },
-      });
-      const exec = await tx.execution.create({ data: { missionId: created.id } });
-
-      // Escrow funds are committed atomically with the mission — no mission
-      // exists without a matching escrow entry.
-      await tx.ledgerEntry.create({
-        data: {
-          orgId,
-          missionId: created.id,
-          kind: 'ESCROW',
-          amount: escrowAmount,
-          idempotencyKey: idempotencyKey('ESCROW', created.id),
-          status: 'COMMITTED',
-        },
-      });
-      await tx.agent.update({ where: { id: agent.id }, data: { status: 'BUSY' } });
-
-      // Transactional outbox: the event is persisted with the domain change,
-      // then relayed to the event stream by FabricService.
-      await tx.outboxEvent.create({
-        data: {
-          eventType: 'mission.created',
-          aggregateType: 'Mission',
-          aggregateId: created.id,
-          actorId: userId,
-          orgId,
-          payload: {
-            missionId: created.id,
+    let mission: { id: string; title: string; status: string; escrowAmount: unknown };
+    let execution: { id: string } | null;
+    try {
+      const outcome = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.mission.create({
+          data: {
             orgId,
             workspaceId: workspace.id,
-            agentId: agent.id,
             title: input.title,
             objective: input.objective,
+            agentId: agent.id,
             escrowAmount,
+            status: 'PENDING',
+            ...(clientIdempotencyKey ? { idempotencyKey: clientIdempotencyKey } : {}),
           },
-        },
+        });
+        const exec = await tx.execution.create({ data: { missionId: created.id } });
+
+        // Escrow funds are committed atomically with the mission — no mission
+        // exists without a matching escrow entry.
+        await tx.ledgerEntry.create({
+          data: {
+            orgId,
+            missionId: created.id,
+            kind: 'ESCROW',
+            amount: escrowAmount,
+            idempotencyKey: idempotencyKey('ESCROW', created.id),
+            status: 'COMMITTED',
+          },
+        });
+        await tx.agent.update({ where: { id: agent.id }, data: { status: 'BUSY' } });
+
+        // Transactional outbox: the event is persisted with the domain change,
+        // then relayed to the event stream by FabricService.
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'mission.created',
+            aggregateType: 'Mission',
+            aggregateId: created.id,
+            actorId: userId,
+            orgId,
+            correlationId: getCorrelationId(),
+            payload: {
+              missionId: created.id,
+              orgId,
+              workspaceId: workspace.id,
+              agentId: agent.id,
+              title: input.title,
+              objective: input.objective,
+              escrowAmount,
+            },
+          },
+        });
+        return { mission: created, execution: exec };
       });
-      return { mission: created, execution: exec };
-    });
+      mission = outcome.mission;
+      execution = outcome.execution;
+    } catch (error) {
+      // Concurrent replay with the same Idempotency-Key — the unique
+      // constraint rejected the duplicate. The original create may still be
+      // mid-commit, so briefly poll for it before giving up (a truly
+      // same-instant replay would otherwise 500 even though the money flow
+      // went through exactly once).
+      if (clientIdempotencyKey && isUniqueConstraintError(error)) {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const duplicate = await this.findIdempotentDuplicate(orgId, clientIdempotencyKey);
+          if (duplicate) return duplicate;
+          await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+        }
+      }
+      throw error;
+    }
 
     await this.audit.record({
       eventType: 'mission.created',
@@ -121,6 +168,7 @@ export class MissionsService {
       aggregateId: mission.id,
       actorId: userId,
       orgId,
+      outcome: 'success',
       payload: { title: input.title, escrowAmount },
     });
     await this.fabric.publishRealtime({
@@ -146,6 +194,9 @@ export class MissionsService {
         title: input.title,
         objective: input.objective,
         steps,
+        // The worker adopts this trace so its logs/spans continue the request trace.
+        traceparent: makeTraceparent(getTraceContext()),
+        correlationId: getCorrelationId(),
       },
       { ...defaultJobOptions, jobId: mission.id },
     );
@@ -155,7 +206,28 @@ export class MissionsService {
       title: mission.title,
       status: mission.status,
       escrowAmount: String(mission.escrowAmount),
-      executionId: execution.id,
+      executionId: execution!.id,
+    };
+  }
+
+  /**
+   * Look up a mission created with this org-scoped idempotency key and shape
+   * it as the duplicate response the contract expects. Returns null when no
+   * such mission exists (yet).
+   */
+  private async findIdempotentDuplicate(orgId: string, key: string) {
+    const existing = await this.prisma.mission.findFirst({
+      where: { idempotencyKey: key, orgId },
+      include: { execution: true },
+    });
+    if (!existing) return null;
+    return {
+      id: existing.id,
+      title: existing.title,
+      status: existing.status,
+      escrowAmount: String(existing.escrowAmount),
+      executionId: existing.execution?.id ?? null,
+      duplicate: true,
     };
   }
 
@@ -201,16 +273,29 @@ export class MissionsService {
   async cancelMission(userId: string, missionId: string) {
     const mission = await this.prisma.mission.findUnique({ where: { id: missionId } });
     if (!mission) throw new NotFoundException('Mission not found');
-    await this.orgs.assertMembership(userId, mission.orgId);
+    // Cancelling releases escrow (REFUND) — a money-moving action that requires
+    // an OWNER/ADMIN role (PROMPT 05: privileged operations are independently
+    // authorized server-side).
+    await this.orgs.assertRole(userId, mission.orgId, ['OWNER', 'ADMIN']);
     if (mission.status !== 'PENDING') {
       throw new ConflictException(`Only pending missions can be cancelled (current: ${mission.status})`);
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.mission.update({
-        where: { id: missionId },
-        data: { status: 'CANCELLED', completedAt: new Date() },
+    let notified: string[] = [];
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      // Conditional claim: only a PENDING mission can be cancelled. If a worker
+      // completed it concurrently, the claim misses, the transaction rolls
+      // back, and the refund + agent release never happen — a cancelled
+      // mission can never settle and a completed mission can never refund.
+      const claim = await tx.mission.updateMany({
+        where: { id: missionId, status: 'PENDING' },
+        data: {
+          status: 'CANCELLED',
+          completedAt: new Date(),
+          version: { increment: 1 },
+        },
       });
+      if (claim.count === 0) return false;
       await tx.execution.update({
         where: { missionId },
         data: { status: 'FAILED', completedAt: new Date() },
@@ -236,10 +321,31 @@ export class MissionsService {
           aggregateId: missionId,
           actorId: userId,
           orgId: mission.orgId,
+          correlationId: getCorrelationId(),
           payload: { missionId, orgId: mission.orgId },
         },
       });
+      // Notifications commit with the refund — a cancelled mission always
+      // notifies the org, atomically.
+      notified = await this.notifications.fanOut(
+        mission.orgId,
+        'mission.cancelled',
+        {
+          missionId,
+          title: mission.title,
+          escrowAmount: mission.escrowAmount.toString(),
+        },
+        tx,
+      );
+      return true;
     });
+    if (!cancelled) {
+      // The claim missed: a worker completed the mission between our read and
+      // the update. The stale pre-fetch status would be misleading here.
+      throw new ConflictException(
+        'Mission is no longer pending — it may have been completed or cancelled concurrently',
+      );
+    }
 
     // Pull the queued job so a worker never executes a cancelled mission.
     const executionQueue = this.queue.getQueue<MissionExecutionJobData>(QUEUES.MISSION_EXECUTION);
@@ -251,6 +357,7 @@ export class MissionsService {
       aggregateId: missionId,
       actorId: userId,
       orgId: mission.orgId,
+      outcome: 'success',
     });
     await this.fabric.publishRealtime({
       type: 'mission.cancelled',
@@ -258,6 +365,8 @@ export class MissionsService {
       missionId,
       status: 'CANCELLED',
     });
+    await this.notifications.publish(mission.orgId, 'mission.cancelled', notified);
+    recordMissionOutcome('CANCELLED');
     return { ok: true, missionId, status: 'CANCELLED' };
   }
 
@@ -276,7 +385,7 @@ export class MissionsService {
     const started = await this.prisma.$transaction(async (tx) => {
       const claim = await tx.mission.updateMany({
         where: { id: mission.id, status: 'PENDING' },
-        data: { status: 'RUNNING', startedAt: now },
+        data: { status: 'RUNNING', startedAt: now, version: { increment: 1 } },
       });
       if (claim.count === 1) {
         await tx.execution.update({
@@ -289,6 +398,7 @@ export class MissionsService {
             aggregateType: 'Mission',
             aggregateId: mission.id,
             orgId: mission.orgId,
+            correlationId: getCorrelationId(),
             payload: { missionId: mission.id, orgId: mission.orgId },
           },
         });
@@ -339,6 +449,8 @@ export class MissionsService {
 
     const finalMission = input.status === 'SUCCEEDED' ? 'SUCCEEDED' : 'FAILED';
 
+    // Captured by the transaction closure; published only after it commits.
+    let completionNotified: string[] = [];
     try {
       // The transaction is authoritative. The execution/mission claims are
       // conditional updates: if a concurrent cancel flipped the mission first,
@@ -363,6 +475,7 @@ export class MissionsService {
             status: finalMission,
             resultSummary: input.resultSummary ?? null,
             completedAt: now,
+            version: { increment: 1 },
           },
         });
         if (missionClaim.count === 0) return 'cancelled' as const;
@@ -408,6 +521,7 @@ export class MissionsService {
             aggregateType: 'Mission',
             aggregateId: mission.id,
             orgId: mission.orgId,
+            correlationId: getCorrelationId(),
             payload: {
               missionId: mission.id,
               orgId: mission.orgId,
@@ -415,6 +529,19 @@ export class MissionsService {
             },
           },
         });
+        // The outcome notification commits with the settlement — a completed
+        // mission always notifies the org, atomically.
+        completionNotified = await this.notifications.fanOut(
+          mission.orgId,
+          finalMission === 'SUCCEEDED' ? 'mission.succeeded' : 'mission.failed',
+          {
+            missionId: mission.id,
+            title: mission.title,
+            escrowAmount,
+            resultSummary: input.resultSummary ?? null,
+          },
+          tx,
+        );
         return 'applied' as const;
       });
 
@@ -438,6 +565,7 @@ export class MissionsService {
       aggregateType: 'Mission',
       aggregateId: mission.id,
       orgId: mission.orgId,
+      outcome: finalMission,
       payload: { resultSummary: input.resultSummary ?? null, evidenceCount: input.evidence.length },
     });
     await this.fabric.publishRealtime({
@@ -448,6 +576,12 @@ export class MissionsService {
       resultSummary: input.resultSummary,
       evidenceCount: input.evidence.length,
     });
+    await this.notifications.publish(
+      mission.orgId,
+      finalMission === 'SUCCEEDED' ? 'mission.succeeded' : 'mission.failed',
+      completionNotified,
+    );
+    recordMissionOutcome(finalMission);
 
     return { ok: true, missionId: mission.id, status: finalMission };
   }

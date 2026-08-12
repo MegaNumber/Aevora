@@ -1,0 +1,35 @@
+{{- /*
+Migrations run once per install/upgrade, before the API rollout (helm hook).
+The `migrate` image stage carries the prisma CLI; it never serves traffic.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "aevora-api.fullname" . }}-migrate
+  labels:
+    {{- include "aevora-api.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "aevora-api.selectorLabels" . | nindent 8 }}
+        job: migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "aevora-api.secretName" . }}
+          command: ["pnpm", "--filter", "@aevora/api", "exec", "prisma", "migrate", "deploy"]

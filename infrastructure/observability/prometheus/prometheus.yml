@@ -1,0 +1,41 @@
+# Prometheus — scrapes each Aevora process's dedicated metrics port.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: aevora-local
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: aevora-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['api:9464']
+        labels:
+          service: aevora-api
+
+  - job_name: aevora-realtime
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['realtime:9466']
+        labels:
+          service: aevora-realtime
+
+  - job_name: aevora-workers
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['workers:9465']
+        labels:
+          service: aevora-workers
+
+  - job_name: postgres
+    # Dev-only: pg_exporter would be its own sidecar in production; here we
+    # rely on the API's aevora_db_up gauge for database health.
+    static_configs:
+      - targets: []
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

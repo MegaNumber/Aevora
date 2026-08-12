@@ -3,17 +3,32 @@ packages:
   - 'packages/*'
   - 'services/*'
 
+# pnpm 11 network resilience (used by CI and the container builds). The default
+# fetch-timeout (60s) is too short for large tarballs on throttled connections.
+# pnpm 11 reads these from the workspace file, not .npmrc or npm_config_* env.
+fetch-timeout: 1800000
+fetch-retries: 10
+fetch-retry-maxtimeout: 900000
+network-concurrency: 2
+
+
 # pnpm 11 blocks dependency build scripts by default; allowlist the ones we need
-# (Prisma engine download, esbuild native binary, msgpackr native binary).
+# (Prisma engine download, esbuild native binary, msgpackr native binary,
+# protobufjs postinstall for the OTLP exporter). allowBuilds (boolean map) is the
+# current mechanism; onlyBuiltDependencies is kept for older pnpm 11 releases.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  esbuild: true
+  msgpackr-extract: true
+  prisma: true
+  protobufjs: true
 onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
   - 'prisma'
   - 'esbuild'
   - 'msgpackr-extract'
-allowBuilds:
-  '@prisma/client': set this to true or false
-  '@prisma/engines': set this to true or false
-  esbuild: set this to true or false
-  msgpackr-extract: set this to true or false
-  prisma: set this to true or false
+  - 'protobufjs'
+fetchTimeout: 1800000
+injectWorkspacePackages: true

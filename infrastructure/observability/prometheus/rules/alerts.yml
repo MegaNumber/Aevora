@@ -1,0 +1,110 @@
+# Aevora alerting rules. Every alert carries `severity` and `owner` labels and
+# an annotation with remediation steps. Thresholds are documented in
+# docs/architecture/alerts.md.
+groups:
+  - name: aevora-api
+    rules:
+      - alert: AevoraApi5xxRateHigh
+        expr: |
+          sum(rate(aevora_http_requests_total{status=~"5.."}[5m])) by (route)
+            / clamp_min(sum(rate(aevora_http_requests_total[5m])) by (route), 0.0001) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          owner: platform
+        annotations:
+          summary: 'API 5xx rate above 1% on {{ $labels.route }}'
+          remediation: 'Check recent API logs (traceId from dashboard), recent deploys, DB/Redis connectivity.'
+
+      - alert: AevoraApiP95LatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (route, le) (rate(aevora_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels:
+          severity: warning
+          owner: platform
+        annotations:
+          summary: 'API p95 latency above 2s on {{ $labels.route }}'
+          remediation: 'Profile the hot route; check queue depth, DB query plans, Redis latency.'
+
+  - name: aevora-events
+    rules:
+      - alert: AevoraOutboxBacklog
+        expr: aevora_outbox_pending > 50
+        for: 5m
+        labels:
+          severity: critical
+          owner: platform
+        annotations:
+          summary: 'Outbox backlog above 50 pending events'
+          remediation: 'Events drive settlement/trust. Check Redis connectivity and the relay loop; stalled events freeze money movement.'
+
+      - alert: AevoraOutboxRelayFailures
+        expr: increase(aevora_outbox_relay_failures_total[10m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          owner: platform
+        annotations:
+          summary: 'Outbox relay failures increasing'
+          remediation: 'Inspect fabric logs for row-level errors (XADD failures, unique key clashes).'
+
+  - name: aevora-workers
+    rules:
+      - alert: AevoraWorkerFailureRateHigh
+        expr: |
+          sum(rate(aevora_worker_jobs_total{status="failed"}[10m]))
+            / clamp_min(sum(rate(aevora_worker_jobs_total[10m])), 0.0001) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+          owner: execution
+        annotations:
+          summary: 'Worker job failure rate above 25%'
+          remediation: 'Check worker logs (traceId), the internal API, and Redis. Consider concurrency/limiter tuning.'
+
+      - alert: AevoraQueueDepthHigh
+        expr: aevora_worker_queue_depth > 50
+        for: 10m
+        labels:
+          severity: warning
+          owner: execution
+        annotations:
+          summary: 'Execution queue depth above 50'
+          remediation: 'Scale workers (HPA on queue depth) or investigate a stuck consumer.'
+
+  - name: aevora-infra
+    rules:
+      - alert: AevoraDatabaseDown
+        expr: aevora_db_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: platform
+        annotations:
+          summary: 'API reports the database is unreachable'
+          remediation: 'Check Postgres health, connection pool, credentials rotation.'
+
+      - alert: AevoraRealtimeConnectionsZero
+        expr: aevora_realtime_socket_connections == 0
+        for: 15m
+        labels:
+          severity: warning
+          owner: platform
+        annotations:
+          summary: 'No realtime connections for 15 minutes'
+          remediation: 'Check the Control Plane is online and clients can reach the gateway.'
+
+  - name: aevora-business
+    rules:
+      - alert: AevoraMissionFailureRateHigh
+        expr: |
+          sum(rate(aevora_mission_outcomes_total{status="FAILED"}[1h]))
+            / clamp_min(sum(rate(aevora_mission_outcomes_total[1h])), 0.0001) > 0.5
+        for: 30m
+        labels:
+          severity: warning
+          owner: execution
+        annotations:
+          summary: 'Mission failure rate above 50% over the last hour'
+          remediation: 'Business-health signal. Check worker failure logs, mission objectives, escrow policy limits.'

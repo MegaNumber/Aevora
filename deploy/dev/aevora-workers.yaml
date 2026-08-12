@@ -1,0 +1,19 @@
+# Development overlay.
+replicaCount: 1
+
+image:
+  repository: aevora-workers
+  tag: local
+  pullPolicy: IfNotPresent
+
+concurrency: 2
+failureRate: 0.1
+
+secrets:
+  existingSecret: ""
+
+autoscaling:
+  enabled: false
+
+pdb:
+  enabled: false

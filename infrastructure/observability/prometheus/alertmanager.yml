@@ -1,0 +1,18 @@
+# Alertmanager — routing and receivers. Secrets (webhook URLs, SMTP creds)
+# are injected via env/secret mounts in production, never committed.
+route:
+  receiver: default
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity = critical
+      receiver: default
+      continue: false
+
+receivers:
+  - name: default
+    # Wire a webhook/slack/opsgenie receiver here (or via alertmanager config
+    # overrides). Left unconfigured so local dev does not require credentials.

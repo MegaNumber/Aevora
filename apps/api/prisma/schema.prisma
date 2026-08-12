@@ -10,24 +10,27 @@ datasource db {
 // ───────────────────────────── Identity & Tenancy ─────────────────────────────
 
 model User {
-  id           String       @id @default(uuid())
-  email        String       @unique
-  passwordHash String
-  name         String
-  createdAt    DateTime     @default(now())
-  memberships  Membership[]
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  createdAt     DateTime       @default(now())
+  memberships   Membership[]
+  notifications Notification[]
 }
 
 model Organization {
-  id         String       @id @default(uuid())
-  name       String
-  slug       String       @unique
-  createdAt  DateTime     @default(now())
-  workspaces Workspace[]
-  members    Membership[]
-  agents     Agent[]
-  missions   Mission[]
-  ledger     LedgerEntry[]
+  id            String         @id @default(uuid())
+  name          String
+  slug          String         @unique
+  createdAt     DateTime       @default(now())
+  workspaces    Workspace[]
+  members       Membership[]
+  agents        Agent[]
+  missions      Mission[]
+  ledger        LedgerEntry[]
+  policies      Policy[]
+  notifications Notification[]
 }
 
 model Workspace {
@@ -68,6 +71,11 @@ model Agent {
   capabilities String[]
   status       AgentStatus   @default(AVAILABLE)
   trustScore   Float         @default(50)
+  /// Agent identity lives in a separate trust domain from human users
+  /// (PROMPT 05). Public key / credential material is stored for future
+  /// agent authentication; presence never implies trust.
+  publicKey    String?
+  version      Int           @default(1)
   createdAt    DateTime      @default(now())
   org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   missions     Mission[]
@@ -93,6 +101,14 @@ model Mission {
   status        MissionStatus @default(PENDING)
   escrowAmount  Decimal       @default(0)
   resultSummary String?
+  /// Client-supplied idempotency key (Idempotency-Key header) — a duplicate
+  /// create returns the original mission instead of a new one. Unique per org,
+  /// so tenants can never collide on client-chosen keys.
+  idempotencyKey String?
+  /// Transition counter, bumped on every state change. Race safety itself
+  /// comes from the conditional updateMany status claims; the counter records
+  /// write activity for audit/forward-compatible optimistic concurrency.
+  version       Int           @default(1)
   createdAt     DateTime      @default(now())
   startedAt     DateTime?
   completedAt   DateTime?
@@ -102,9 +118,12 @@ model Mission {
   execution     Execution?
   evidence      Evidence[]
   ledger        LedgerEntry[]
+  evaluations   Evaluation[]
+  disputes      Dispute[]
 
   @@index([orgId, status])
   @@index([agentId])
+  @@unique([orgId, idempotencyKey])
 }
 
 enum MissionStatus {
@@ -191,6 +210,11 @@ model AuditLog {
   aggregateId   String
   actorId       String?
   orgId         String?
+  /// Correlation id of the originating request (PROMPT 05: audit records
+  /// must carry the correlation id; never log secrets).
+  correlationId String?
+  /// Outcome of the audited action (PROMPT 08: audit carries outcome).
+  outcome       String?
   payload       Json?
   createdAt     DateTime @default(now())
 
@@ -208,12 +232,116 @@ model OutboxEvent {
   aggregateId   String
   actorId       String?
   orgId         String?
+  /// Correlation/causation ids make the envelope contract real: a consumer
+  /// can trace an event back to the originating request and its cause.
+  correlationId String?
+  causationId   String?
   payload       Json
   status        OutboxStatus @default(PENDING)
   createdAt     DateTime     @default(now())
   publishedAt   DateTime?
 
   @@index([status, createdAt])
+  @@index([correlationId])
+}
+
+// ───────────────────────────── Evaluation ─────────────────────────────
+
+enum EvaluationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model Evaluation {
+  id          String          @id @default(uuid())
+  missionId   String
+  mission     Mission         @relation(fields: [missionId], references: [id], onDelete: Cascade)
+  evaluatorId String
+  /// 0–100 outcome score.
+  score       Int
+  rubricId    String?
+  status      EvaluationStatus @default(SUBMITTED)
+  submittedAt DateTime        @default(now())
+
+  @@index([missionId])
+  @@unique([missionId, evaluatorId])
+}
+
+// ───────────────────────────── Disputes ─────────────────────────────
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+model Dispute {
+  id          String        @id @default(uuid())
+  missionId   String
+  orgId       String
+  raisedBy    String
+  reason      String
+  status      DisputeStatus @default(OPEN)
+  decision    String?
+  /// Immutable references to supporting evidence (ids only — payloads live in
+  /// the Evidence table / object store).
+  evidenceIds Json?
+  createdAt   DateTime      @default(now())
+  resolvedAt  DateTime?
+  mission     Mission       @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
+  @@index([missionId])
+}
+
+// ───────────────────────────── Governance ─────────────────────────────
+
+model Policy {
+  id        String          @id @default(uuid())
+  orgId     String
+  kind      String
+  version   Int             @default(1)
+  rules     Json
+  enabled   Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  org       Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions  PolicyVersion[]
+
+  @@unique([orgId, kind])
+}
+
+model PolicyVersion {
+  id        String   @id @default(uuid())
+  policyId  String
+  version   Int
+  rules     Json
+  createdAt DateTime @default(now())
+  policy    Policy   @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, version])
+}
+
+// ───────────────────────────── Notifications ─────────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  orgId     String
+  /// Canonical platform type (see NOTIFICATION_TYPES in @aevora/domain).
+  type      String
+  /// Display payload (missionId, title, …) — never secrets.
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([orgId, createdAt])
+  @@index([orgId, readAt])
 }
 
 enum OutboxStatus {

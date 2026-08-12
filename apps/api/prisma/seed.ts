@@ -138,6 +138,15 @@ async function main(): Promise<void> {
           status: 'COMMITTED',
         },
       });
+      await prisma.notification.create({
+        data: {
+          userId: user.id,
+          orgId: org.id,
+          type: 'mission.succeeded',
+          payload: { missionId: created.id, title: mission.title, escrowAmount: mission.escrowAmount },
+          readAt: new Date(),
+        },
+      });
     }
   }
 

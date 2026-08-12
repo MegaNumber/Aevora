@@ -63,6 +63,30 @@ pnpm build       # all packages, services, API, and Control Plane
 pnpm smoke       # end-to-end API loop (needs the stack running, see below)
 ```
 
+## Observability (PROMPT 08)
+
+Every process emits structured JSON logs carrying `traceId`/`spanId` (W3C
+`traceparent`) plus `correlationId`, exposes Prometheus metrics on a dedicated
+port (API `:9464`, workers `:9465`, realtime `:9466`), and can export OTel
+traces via `OTEL_EXPORTER_OTLP_ENDPOINT`. The Control Plane reports route/API/
+realtime telemetry to `POST /api/v1/telemetry/events` (sanitized).
+
+```bash
+docker compose --profile observability up -d   # collector, Prometheus, Alertmanager, Loki, Tempo, Promtail, Grafana
+# Grafana on http://localhost:3001 (admin/admin) — dashboards provisioned under Aevora/
+```
+
+Alert rules (thresholds/severity/owner/remediation): `docs/architecture/alerts.md`.
+
+## Containers & Kubernetes (PROMPT 09)
+
+Multi-stage, non-root Dockerfiles for all workloads (`apps/*/Dockerfile`,
+`services/*/Dockerfile`); `docker compose --profile app up -d` runs the whole
+stack containerized. Helm charts live in `infrastructure/helm/` with
+dev/staging/prod overlays in `deploy/`. CI builds + scans images and validates
+Helm manifests; `cd.yml` renders and (when cluster credentials are configured)
+applies them.
+
 ## Running the stack
 
 With Docker up and migrations/seed applied, start the three processes in

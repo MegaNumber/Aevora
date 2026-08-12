@@ -1,3 +1,10 @@
+# Aevora local environment.
+#
+# Profiles keep the default footprint small:
+#   docker compose up -d                          → Postgres + Redis only
+#   docker compose --profile app up -d            → + API, realtime, workers, Control Plane
+#   docker compose --profile observability up -d  → + OTel collector, Prometheus, Grafana, Loki, Tempo, Promtail, Alertmanager
+#   docker compose --profile app --profile observability up -d  → everything
 services:
   postgres:
     image: postgres:16-alpine
@@ -29,6 +36,203 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ── Application (profile: app) ─────────────────────────────────────
+  migrate:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrate
+    container_name: aevora-migrate
+    environment:
+      DATABASE_URL: postgresql://aevora:aevora@postgres:5432/aevora
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      # The Dockerfile's final stage is the migration job — the API service must
+      # explicitly pick the runtime stage or it would boot the wrong entrypoint.
+      target: runtime
+    container_name: aevora-api
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://aevora:aevora@postgres:5432/aevora
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-me-0123456789abcdef
+      JWT_EXPIRES_IN: 7d
+      INTERNAL_API_KEY: dev-internal-key-change-me-0123456789
+      CORS_ORIGIN: http://localhost:3000
+      LOG_FORMAT: json
+      OTEL_SERVICE_NAME: aevora-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      METRICS_PORT: '9464'
+    ports:
+      - '4000:4000'
+      - '9464:9464'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  realtime:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: services/realtime/Dockerfile
+    container_name: aevora-realtime
+    environment:
+      PORT: 5000
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-me-0123456789abcdef
+      CORS_ORIGIN: http://localhost:3000
+      LOG_FORMAT: json
+      OTEL_SERVICE_NAME: aevora-realtime
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      METRICS_PORT: '9466'
+    ports:
+      - '5000:5000'
+      - '9466:9466'
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  workers:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: aevora-workers
+    environment:
+      REDIS_URL: redis://redis:6379
+      INTERNAL_API_URL: http://api:4000/api/v1
+      INTERNAL_API_KEY: dev-internal-key-change-me-0123456789
+      LOG_FORMAT: json
+      OTEL_SERVICE_NAME: aevora-workers
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      METRICS_PORT: '9465'
+    ports:
+      - '9465:9465'
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  control-plane:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: apps/control-plane/Dockerfile
+    container_name: aevora-control-plane
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_REALTIME_URL: http://localhost:5000
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
+
+  # ── Observability (profile: observability) ─────────────────────────
+  otel-collector:
+    profiles: ['observability']
+    image: otel/opentelemetry-collector-contrib:0.118.0
+    container_name: aevora-otel-collector
+    command: ['--config', '/etc/otel/config.yaml']
+    volumes:
+      - ./infrastructure/observability/otel-collector/config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - '4317:4317'
+      - '4318:4318'
+
+  prometheus:
+    profiles: ['observability']
+    image: prom/prometheus:v2.55.1
+    container_name: aevora-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./infrastructure/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/observability/prometheus/rules:/etc/prometheus/rules:ro
+    ports:
+      - '9090:9090'
+
+  alertmanager:
+    profiles: ['observability']
+    image: prom/alertmanager:v0.28.0
+    container_name: aevora-alertmanager
+    command: ['--config.file=/etc/alertmanager/alertmanager.yml']
+    volumes:
+      - ./infrastructure/observability/prometheus/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - '9093:9093'
+
+  loki:
+    profiles: ['observability']
+    image: grafana/loki:3.4.2
+    container_name: aevora-loki
+    command: ['-config.file=/etc/loki/local-config.yaml']
+    volumes:
+      - ./infrastructure/observability/loki/local-config.yaml:/etc/loki/local-config.yaml:ro
+    ports:
+      - '3100:3100'
+
+  promtail:
+    profiles: ['observability']
+    image: grafana/promtail:3.4.2
+    container_name: aevora-promtail
+    command: ['-config.file=/etc/promtail/config.yml']
+    volumes:
+      - ./infrastructure/observability/promtail/config.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  tempo:
+    profiles: ['observability']
+    image: grafana/tempo:2.7.1
+    container_name: aevora-tempo
+    command: ['-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./infrastructure/observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    ports:
+      - '3200:3200'
+
+  grafana:
+    profiles: ['observability']
+    image: grafana/grafana:11.5.2
+    container_name: aevora-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - '3001:3000'
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
 
 volumes:
   pgdata:

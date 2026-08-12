@@ -77,6 +77,21 @@ describe('parseEvent (payload contracts)', () => {
     expect(() => parseEvent('mission.created', { missionId: 'm-1' })).toThrow();
   });
 
+  it('parses a notification.created payload (user-addressed)', () => {
+    const payload = parseEvent('notification.created', {
+      notificationId: 'n-1',
+      userId: 'user-1',
+      orgId: 'org-1',
+      type: 'mission.succeeded',
+    });
+    expect(payload.userId).toBe('user-1');
+    expect(payload.type).toBe('mission.succeeded');
+  });
+
+  it('rejects a notification payload without the recipient', () => {
+    expect(() => parseEvent('notification.created', { notificationId: 'n-1', orgId: 'org-1' })).toThrow();
+  });
+
   it('rejects an unknown event type', () => {
     expect(() => parseEvent('nonsense.event', {})).toThrow(/Unknown domain event type/);
   });
