@@ -23,7 +23,7 @@ import {
 } from '@opentelemetry/api';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { Resource } from '@opentelemetry/resources';
+import { resourceFromAttributes } from '@opentelemetry/resources';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
@@ -90,11 +90,11 @@ export function initTracing(options: { serviceName: string; otlpEndpoint?: strin
   if (!options.otlpEndpoint) return;
 
   const provider = new NodeTracerProvider({
-    resource: new Resource({ 'service.name': options.serviceName }),
+    // OTel 2.x: resource is built via resourceFromAttributes(), and span
+    // processors are passed in the constructor (addSpanProcessor was removed).
+    resource: resourceFromAttributes({ 'service.name': options.serviceName }),
+    spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: `${options.otlpEndpoint}/v1/traces` }))],
   });
-  provider.addSpanProcessor(
-    new BatchSpanProcessor(new OTLPTraceExporter({ url: `${options.otlpEndpoint}/v1/traces` })),
-  );
   provider.register();
   tracer = provider.getTracer(options.serviceName, '0.1.0');
 }

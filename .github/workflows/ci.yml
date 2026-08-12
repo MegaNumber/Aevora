@@ -74,6 +74,15 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Dependency audit (PROMPT 10)
+        # Fail on high/critical advisories in the production dependency graph.
+        run: pnpm audit --prod
+
+      - name: Secret scan (PROMPT 10)
+        # First-pass heuristic secret detector — fails when a likely credential
+        # pattern appears in tracked source. (CI-grade gitleaks is roadmap.)
+        run: bash scripts/secret-scan.sh
+
   # ── PROMPT 09: build every container image, scan it, and publish to GHCR ──
   container:
     name: Build & scan container images
@@ -102,6 +111,10 @@ jobs:
           context: .
           file: apps/api/Dockerfile
           target: runtime
+          # Always load into the local daemon so the boot smoke test below can
+          # run it. Note: with push also enabled (main), buildx builds the push
+          # target plus a native loaded image — an accepted cost of the guard.
+          load: true
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: |
             ghcr.io/aevora/aevora-api:latest
@@ -155,6 +168,21 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
         continue-on-error: true
+
+      - name: Smoke — API image boots past module loading
+        # Regression guard for `pnpm deploy` output gaps: the generated Prisma
+        # client and workspace deps must be present in the runtime image. Boots
+        # the actual container entrypoint against the built image so a
+        # MODULE_NOT_FOUND fails the build instead of the rollout.
+        run: |
+          docker run --rm \
+            -e DATABASE_URL=${{ env.DATABASE_URL }} \
+            -e REDIS_URL=${{ env.REDIS_URL }} \
+            -e JWT_SECRET=${{ env.JWT_SECRET }} \
+            -e INTERNAL_API_KEY=${{ env.INTERNAL_API_KEY }} \
+            --entrypoint node \
+            ghcr.io/aevora/aevora-api:${{ github.sha }} \
+            -e "require('@aevora/telemetry'); const { PrismaClient } = require('@prisma/client'); console.log('api image module load OK')"
 
   # ── PROMPT 09: helm lint + template + kubeconform schema validation ──
   helm:

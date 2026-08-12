@@ -56,15 +56,23 @@
 
 ## 6. Web security (Control Plane)
 
-- **CSP:** strict Content-Security-Policy (default-src 'self'; connect-src API +
-  realtime origins; no inline scripts) — roadmap header config.
-- **Security headers:** HSTS, X-Content-Type-Options: nosniff, X-Frame-Options
-  DENY, Referrer-Policy — applied at the edge/gateway.
+- **CSP:** strict Content-Security-Policy in `next.config.ts` (default-src
+  'self'; connect-src derived from configured API + realtime origins; no
+  external origins; frame-ancestors none) — **implemented (PROMPT 10)**.
+- **Security headers:** HSTS (non-dev), X-Content-Type-Options: nosniff,
+  X-Frame-Options DENY, Referrer-Policy, Permissions-Policy — set on every
+  response via Next.js `headers()` (PROMPT 10).
 - **CORS:** API restricts origins to the Control Plane origin(s) with
   credentials (already enforced via `CORS_ORIGIN`).
-- **Cookies:** secure, httpOnly, SameSite for any session cookies.
+- **Cookies:** secure, httpOnly, SameSite for any session cookies (roadmap: the
+  Control Plane currently keeps the access token in localStorage per ADR-0014;
+  cookie-only is the documented migration).
 - **XSS posture:** React escaping by default; no `dangerouslySetInnerHTML`;
   user content rendered as text.
+- **Credentials never persisted (PROMPT 10):** the login → org-onboarding
+  re-auth flow hands the password between screens via an in-memory module
+  variable only — no password in sessionStorage/localStorage; cleared on
+  logout.
 
 ## 7. API security
 
@@ -93,9 +101,13 @@
 
 | Threat | Mitigation |
 |---|---|
-| Cross-tenant data access | org scoping + membership checks + realtime rooms |
+| Cross-tenant data access | org scoping + membership checks + org-scoped realtime/mission rooms |
+| Cross-tenant realtime leak (mission room) | mission rooms embed org id; fixed + regression-tested (PROMPT 10) |
+| Global broadcast from malformed payloads | relay validates event shape; drops invalid — regression-tested |
 | Double-payout / settlement after refund | idempotency keys + conditional status updates |
 | Token theft | short-lived tokens, refresh rotation, cookie-only roadmap |
 | Internal API abuse | per-environment key; per-tenant scoping roadmap |
 | Auth brute force | rate limiting (roadmap) |
 | Malicious evidence payloads | JSON normalization + size caps at schema level |
+| Credential leakage (browser storage) | password only in memory; cleared on logout (PROMPT 10) |
+| Supply-chain | `pnpm audit` clean; OTel deps pinned to patched line (PROMPT 10) |

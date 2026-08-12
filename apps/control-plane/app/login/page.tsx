@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Hexagon, LogIn, UserPlus } from 'lucide-react';
 import { Button, Card, CardBody, Field, inputClass } from '@aevora/ui';
 import { getToken, setToken } from '@/lib/api';
+import { cacheCredentials, useCachedCredentials } from '@/lib/credentials';
 import { useLogin, useRegister } from '@/lib/queries';
 
 export default function LoginPage() {
@@ -28,10 +29,9 @@ export default function LoginPage() {
       mode === 'login'
         ? await login.mutateAsync({ email, password })
         : await register.mutateAsync({ email, password, name });
-    // Cache credentials in sessionStorage so the org-onboarding flow can
-    // re-login for a token that embeds the new org membership.
-    window.sessionStorage.setItem('aevora_email', email);
-    window.sessionStorage.setItem('aevora_password', password);
+    // Pass credentials to the org-onboarding flow in memory only — never
+    // persisted to sessionStorage/localStorage (credential-leakage hardening).
+    cacheCredentials({ email, password });
     setToken(auth.accessToken);
     router.replace('/');
   };

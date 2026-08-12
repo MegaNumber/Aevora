@@ -5,9 +5,9 @@ Base URL (dev): `http://localhost:4000/api/v1` — versioned by URL prefix.
 ## Protocol
 
 - REST/JSON over HTTP(S). Request and response bodies are `application/json`.
-- **OpenAPI** is generated from source (NestJS decorators) — it is derived
-  output, never hand-maintained. `@aevora/contracts` is the authoritative type
-  source.
+- This document and `@aevora/contracts` (Zod schemas) are the authoritative
+  API contract. There is no generated OpenAPI artifact; request/response
+  shapes are validated against the shared contract package at runtime.
 - Stable resource identifiers: `id` (uuid/string) is opaque and stable; never
   reuses DB implementation details.
 
@@ -98,7 +98,8 @@ Base URL (dev): `http://localhost:4000/api/v1` — versioned by URL prefix.
 ## Correlation
 
 - Clients SHOULD send `x-correlation-id` (uuid). The API echoes it in every
-  error response and (roadmap) stamps it on outbox events.
+  error response and stamps it on audit log entries and outbox events
+  (`AuditLog.correlationId`, `OutboxEvent.correlationId`).
 - When absent, the API generates one; it is always returned in errors.
 
 ## Response shapes

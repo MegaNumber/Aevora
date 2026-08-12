@@ -29,6 +29,14 @@ to consumers.
 - One extra relay component, but it doubles as a consistency audit trail.
 - Redis is already in the stack — no new broker to operate at day one.
 
+## Amendment (2026-08-12): bounded stream retention
+
+- The stream is a **bounded replay window**, not a durable store: the relay
+  XADDs with approximate `MAXLEN` (`STREAM_MAXLEN`, default 10,000), keeping
+  the append O(1) and capping Redis memory. The outbox table remains the
+  durable source of truth for replay; consumers that need full history read
+  from Postgres, not the stream.
+
 ## Alternatives considered
 
 - Kafka at day one — operational weight before the traffic justifies it.

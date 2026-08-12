@@ -21,6 +21,7 @@ import { notificationDetail, notificationTitle } from '@/lib/notifications';
 export function NotificationBell({ orgId }: { orgId: string | undefined }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const { data: unread } = useUnreadCount(orgId);
   const { data: notifications, isLoading } = useNotifications(orgId);
@@ -29,18 +30,31 @@ export function NotificationBell({ orgId }: { orgId: string | undefined }) {
 
   const unreadCount = unread?.count ?? 0;
 
-  // Close on outside click; Escape closes too.
+  // Close on outside click; Escape closes and returns focus to the trigger;
+  // opening moves focus into the panel so keyboard users can reach the list
+  // without tabbing through the whole sidebar (PROMPT 10 accessibility).
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    // Focus the first focusable element in the panel once it is rendered.
+    const timer = window.setTimeout(() => {
+      panelRef.current?.querySelector<HTMLElement>('button, a, [tabindex]')?.focus();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
@@ -55,9 +69,12 @@ export function NotificationBell({ orgId }: { orgId: string | undefined }) {
   return (
     <div ref={panelRef} className="relative">
       <button
+        ref={triggerRef}
         onClick={() => setOpen((value) => !value)}
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
         aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls="notification-panel"
         className={cn(
           'relative flex size-9 items-center justify-center rounded-lg border transition-colors',
           open
@@ -74,7 +91,12 @@ export function NotificationBell({ orgId }: { orgId: string | undefined }) {
       </button>
 
       {open && (
-        <Card className="absolute right-0 z-50 mt-2 w-96 border-white/10 shadow-2xl shadow-black/40">
+        <Card
+          id="notification-panel"
+          role="dialog"
+          aria-label="Notifications"
+          className="absolute right-0 z-50 mt-2 w-96 border-white/10 shadow-2xl shadow-black/40"
+        >
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Bell className="size-4 text-emerald-400" />

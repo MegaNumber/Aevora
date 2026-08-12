@@ -12,6 +12,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   STREAM_NAME: z.string().default('aevora:events'),
   REALTIME_CHANNEL: z.string().default('aevora:realtime'),
+  /** Approximate max entries kept on the event stream (bounded replay window). */
+  STREAM_MAXLEN: z.coerce.number().int().positive().default(10_000),
   // Observability (PROMPT 08)
   LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
   OTEL_SERVICE_NAME: z.string().default('aevora-api'),

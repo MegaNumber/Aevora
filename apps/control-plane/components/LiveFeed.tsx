@@ -17,6 +17,8 @@ export function LiveFeed() {
           Live activity
         </CardTitle>
         <span
+          role="status"
+          aria-live="polite"
           className={cn(
             'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
             connected
@@ -24,7 +26,7 @@ export function LiveFeed() {
               : 'border-amber-500/25 bg-amber-500/15 text-amber-300',
           )}
         >
-          <Radio className={cn('size-3', connected && 'animate-pulse')} />
+          <Radio className={cn('size-3', connected && 'animate-pulse')} aria-hidden="true" />
           {connected ? 'live' : 'offline'}
         </span>
       </CardHeader>
@@ -36,7 +38,7 @@ export function LiveFeed() {
             description="Create a mission and watch its execution stream in here in real time."
           />
         ) : (
-          <ul className="divide-y divide-white/5">
+          <ul className="divide-y divide-white/5" aria-live="polite" aria-label="Live activity feed">
             {events.map((event) => (
               <FeedRow key={event.id} event={event} />
             ))}
@@ -51,7 +53,8 @@ function FeedRow({ event }: { event: LiveEvent }) {
   const status = typeof event.status === 'string' ? event.status : undefined;
   return (
     <li className="flex items-center gap-3 px-2 py-2.5">
-      <span className="size-1.5 shrink-0 rounded-full bg-emerald-400/70" />
+      {/* Decorative dot — the event type text carries the meaning. */}
+      <span className="size-1.5 shrink-0 rounded-full bg-emerald-400/70" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="truncate font-mono text-[13px] text-zinc-200">{event.type}</p>
         <p className="truncate text-xs text-zinc-500">

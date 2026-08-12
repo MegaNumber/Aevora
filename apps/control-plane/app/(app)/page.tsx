@@ -28,6 +28,7 @@ import {
 import { StatCard } from '@/components/StatCard';
 import { LiveFeed } from '@/components/LiveFeed';
 import { api, setToken } from '@/lib/api';
+import { clearCredentials, useCachedCredentials } from '@/lib/credentials';
 import {
   queryKeys,
   useCreateOrganization,
@@ -63,12 +64,7 @@ function OrgOnboarding() {
   const router = useRouter();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
-  const [credentials] = useState(() => {
-    if (typeof window === 'undefined') return null;
-    const email = window.sessionStorage.getItem('aevora_email');
-    const password = window.sessionStorage.getItem('aevora_password');
-    return email && password ? { email, password } : null;
-  });
+  const [credentials] = useState(() => useCachedCredentials());
 
   const createOrg = useCreateOrganization();
   const login = useLogin();
@@ -82,6 +78,7 @@ function OrgOnboarding() {
     });
     // The token predates the membership — re-login to embed orgId (needed by realtime).
     const auth = await login.mutateAsync(credentials);
+    clearCredentials();
     setToken(auth.accessToken);
     router.refresh();
   };

@@ -24,6 +24,15 @@ RUN pnpm --filter @aevora/api build
 # inject-workspace-packages=true (pnpm-workspace.yaml) makes the deploy copy
 # the private @aevora/* packages into /out instead of leaving empty placeholders.
 RUN pnpm --filter @aevora/api deploy --prod /out
+# The generated Prisma client is build output, not package content, so `pnpm
+# deploy` does not carry it into /out — the runtime would crash with
+# MODULE_NOT_FOUND '.prisma/client/default'. Regenerate it inside the deploy
+# tree: schema location determines the output path, so pointing --schema at
+# /out/prisma/schema.prisma writes the client into /out's node_modules.
+RUN cp -r /src/apps/api/prisma /out/prisma \
+ && cd /src \
+ && DATABASE_URL=postgresql://build:build@localhost:5432/build \
+      pnpm --filter @aevora/api exec prisma generate --schema=/out/prisma/schema.prisma
 
 # ── Runtime: minimal, non-root, no dev dependencies ──────────────────
 FROM node:24-alpine AS runtime

@@ -22,6 +22,7 @@ export interface RealtimeEvent {
 export class FabricService implements OnModuleInit, OnModuleDestroy {
   private redis: Redis | null = null;
   private relayTimer: NodeJS.Timeout | null = null;
+  private shuttingDown = false;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -37,6 +38,7 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
 
     // Relay pending outbox rows to the event stream on an interval.
     this.relayTimer = setInterval(() => {
+      if (this.shuttingDown) return;
       // Each tick gets its own root trace context (fresh ids when no upstream).
       void withTraceparent(null, () => this.relayOutbox()).catch((error) =>
         logger.error('outbox.relay_failed', { error: (error as Error).message }),
@@ -46,6 +48,9 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
+    // Stop accepting new relay work before tearing down connections so a tick
+    // that is mid-flight cannot log spurious Redis 'connection closed' errors.
+    this.shuttingDown = true;
     if (this.relayTimer) clearInterval(this.relayTimer);
     this.redis?.disconnect();
   }
@@ -86,6 +91,7 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
 
   /** Push PENDING outbox rows onto the event stream (XADD) and mark them published. */
   async relayOutbox(): Promise<number> {
+    if (this.shuttingDown) return 0;
     if (!this.redis || this.redis.status !== 'ready') return 0;
     const pending = await this.prisma.outboxEvent.findMany({
       where: { status: 'PENDING' },
@@ -114,7 +120,18 @@ export class FabricService implements OnModuleInit, OnModuleDestroy {
         payload: row.payload,
       };
       try {
-        await this.redis.xadd(env.STREAM_NAME, '*', 'event', JSON.stringify(envelope));
+        // Approximate MAXLEN trims the stream to a bounded replay window
+        // (O(1) append). Durability lives in the Postgres outbox table, not
+        // the stream, so trimming loses no source-of-truth data (ADR-0012).
+        await this.redis.xadd(
+          env.STREAM_NAME,
+          'MAXLEN',
+          '~',
+          env.STREAM_MAXLEN,
+          '*',
+          'event',
+          JSON.stringify(envelope),
+        );
         // Guarded claim: only flip PENDING → PUBLISHED. A concurrent relay or a
         // row deleted mid-flight (e.g. test DB reset) then yields count 0
         // instead of a P2025 error that aborts the batch.

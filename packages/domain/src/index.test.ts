@@ -14,7 +14,127 @@ import {
   EVALUATION_TRANSITIONS,
   DomainError,
   idempotencyKey,
+  MISSION_LIFECYCLE_MAP,
+  MISSION_LIFECYCLE_STAGES,
+  MISSION_STATUSES,
+  EXECUTION_STATUSES,
+  DISPUTE_STATUSES,
+  EVALUATION_STATUSES,
+  LEDGER_KINDS,
+  LEDGER_STATUSES,
+  NOTIFICATION_TYPES,
+  MEMBERSHIP_ROLES,
 } from './index';
+
+// ── PROMPT 10: exhaustive state-machine validation ──────────────────────────
+// For every state machine: no self-transitions, no duplicate targets, every
+// declared target is a real state, and terminal states have no outgoing edges.
+// These invariants are what prevent "impossible" rows from ever being written.
+
+function validateMachine<T extends string>(
+  transitions: Record<T, readonly T[]>,
+  states: readonly T[],
+): void {
+  const stateSet = new Set<T>(states);
+  for (const [from, targets] of Object.entries(transitions) as [T, readonly T[]][]) {
+    expect(stateSet.has(from), `${from} is not a declared state`).toBe(true);
+    expect(new Set(targets).size, `${from} has duplicate targets`).toBe(targets.length);
+    for (const to of targets) {
+      expect(stateSet.has(to), `${from}->${to} references undeclared state`).toBe(true);
+      expect(to, `${from} self-transition is always illegal`).not.toBe(from);
+    }
+  }
+  // Every declared state must have an entry in the transition table (the
+  // Record type enforces this at compile time; the runtime check guards
+  // against shape-drift in the object itself).
+  for (const state of states) {
+    expect(Object.prototype.hasOwnProperty.call(transitions, state), `${state} missing from transition table`).toBe(true);
+  }
+}
+
+describe('PROMPT 10 — state machines are well-formed', () => {
+  it('mission transitions: every state declared, no self-loops, terminal states closed', () => {
+    validateMachine(MISSION_TRANSITIONS, MISSION_STATUSES);
+    // Terminal states (SUCCEEDED/FAILED/CANCELLED) must be absorbing.
+    for (const terminal of ['SUCCEEDED', 'FAILED', 'CANCELLED'] as const) {
+      expect(MISSION_TRANSITIONS[terminal]).toHaveLength(0);
+    }
+  });
+
+  it('execution transitions: well-formed and terminal states closed', () => {
+    validateMachine(EXECUTION_TRANSITIONS, EXECUTION_STATUSES);
+    expect(EXECUTION_TRANSITIONS.SUCCEEDED).toHaveLength(0);
+    expect(EXECUTION_TRANSITIONS.FAILED).toHaveLength(0);
+  });
+
+  it('dispute transitions: well-formed and terminal states closed', () => {
+    validateMachine(DISPUTE_TRANSITIONS, DISPUTE_STATUSES);
+    expect(DISPUTE_TRANSITIONS.RESOLVED).toHaveLength(0);
+    expect(DISPUTE_TRANSITIONS.REJECTED).toHaveLength(0);
+  });
+
+  it('evaluation transitions: well-formed and terminal states closed', () => {
+    validateMachine(EVALUATION_TRANSITIONS, EVALUATION_STATUSES);
+    expect(EVALUATION_TRANSITIONS.APPROVED).toHaveLength(0);
+    expect(EVALUATION_TRANSITIONS.REJECTED).toHaveLength(0);
+  });
+
+  it('every allowed transition is symmetric about its source (exhaustive reachability check)', () => {
+    // Each declared transition must actually be accepted by the same table.
+    for (const from of MISSION_STATUSES) {
+      for (const to of MISSION_STATUSES) {
+        const expected = MISSION_TRANSITIONS[from].includes(to);
+        expect(canTransition(MISSION_TRANSITIONS, from, to)).toBe(expected);
+      }
+    }
+    for (const from of DISPUTE_STATUSES) {
+      for (const to of DISPUTE_STATUSES) {
+        const expected = DISPUTE_TRANSITIONS[from].includes(to);
+        expect(canTransition(DISPUTE_TRANSITIONS, from, to)).toBe(expected);
+      }
+    }
+  });
+
+  it('the roadmap mission lifecycle maps onto implemented states only', () => {
+    expect(MISSION_LIFECYCLE_STAGES.length).toBeGreaterThan(0);
+    for (const stage of MISSION_LIFECYCLE_STAGES) {
+      const mapped = MISSION_LIFECYCLE_MAP[stage];
+      expect(mapped).toBeDefined();
+      expect(MISSION_STATUSES).toContain(mapped.current);
+    }
+  });
+});
+
+// ── PROMPT 10: economy/escrow invariants (unit level) ───────────────────────
+
+describe('PROMPT 10 — ledger & escrow invariants', () => {
+  it('ledger kinds and statuses are closed sets the API can rely on', () => {
+    expect(LEDGER_KINDS).toEqual(['ESCROW', 'SETTLEMENT', 'REFUND']);
+    expect(LEDGER_STATUSES).toEqual(['PENDING', 'COMMITTED', 'VOID']);
+  });
+
+  it('idempotency keys are namespaced per kind and deterministic (replay-safe)', () => {
+    expect(idempotencyKey('ESCROW', 'm-1')).toBe('escrow:m-1');
+    expect(idempotencyKey('SETTLEMENT', 'm-1')).toBe('settlement:m-1');
+    expect(idempotencyKey('REFUND', 'm-1')).toBe('refund:m-1');
+    // Two kinds for the same mission never collide.
+    const keys = LEDGER_KINDS.map((kind) => idempotencyKey(kind, 'm-1'));
+    expect(new Set(keys).size).toBe(keys.length);
+    // Same kind + same mission → same key (this is the duplicate-detection basis).
+    expect(idempotencyKey('ESCROW', 'm-1')).toBe(idempotencyKey('ESCROW', 'm-1'));
+  });
+
+  it('notification types are canonical and org-safe', () => {
+    expect(NOTIFICATION_TYPES).toContain('mission.succeeded');
+    expect(NOTIFICATION_TYPES).toContain('mission.failed');
+    expect(NOTIFICATION_TYPES).toContain('mission.cancelled');
+    expect(new Set(NOTIFICATION_TYPES).size).toBe(NOTIFICATION_TYPES.length);
+  });
+
+  it('membership roles are a closed set for RBAC enforcement', () => {
+    expect(MEMBERSHIP_ROLES).toEqual(['OWNER', 'ADMIN', 'MEMBER']);
+  });
+});
 
 describe('mission state machine', () => {
   it('allows PENDING -> RUNNING and PENDING -> CANCELLED', () => {

@@ -17,7 +17,7 @@ Contract: `eventEnvelopeSchema` in `@aevora/events`.
   "aggregateType": "Mission",
   "aggregateId": "cd9d…",
   "producer": "aevora.api",       // emitting component
-  "correlationId": null,          // from x-correlation-id (roadmap: stamped on outbox rows)
+  "correlationId": null,          // from x-correlation-id; stamped on outbox rows and audit entries
   "causationId": null,            // id of the event that caused this one
   "actorId": "c8f6…",             // acting principal, if any
   "orgId": "5e9a…",               // tenant scope

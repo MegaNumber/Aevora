@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Bell, BookOpen, Bot, ClipboardCheck, Hexagon, LayoutDashboard, LogOut, Radio, Scale, ShieldCheck, Target } from 'lucide-react';
 import { cn } from '@aevora/ui';
 import { getToken, setToken } from '@/lib/api';
+import { clearCredentials } from '@/lib/credentials';
 import { useOrgs } from '@/lib/queries';
 import { useRealtime } from '@/lib/realtime';
 import { NotificationBell } from '@/components/NotificationBell';
@@ -48,6 +49,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   const logout = () => {
     setToken(null);
+    clearCredentials();
     router.replace('/login');
   };
 
